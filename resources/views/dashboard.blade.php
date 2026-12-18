@@ -1,18 +1,25 @@
 <x-layouts::app :title="__('Dashboard')">
-    <div class="flex h-full w-full flex-1 flex-col gap-4 rounded-xl">
-        <div class="grid auto-rows-min gap-4 md:grid-cols-3">
-            <div class="relative aspect-video overflow-hidden rounded-xl border border-neutral-200 dark:border-neutral-700">
-                <x-placeholder-pattern class="absolute inset-0 size-full stroke-gray-900/20 dark:stroke-neutral-100/20" />
-            </div>
-            <div class="relative aspect-video overflow-hidden rounded-xl border border-neutral-200 dark:border-neutral-700">
-                <x-placeholder-pattern class="absolute inset-0 size-full stroke-gray-900/20 dark:stroke-neutral-100/20" />
-            </div>
-            <div class="relative aspect-video overflow-hidden rounded-xl border border-neutral-200 dark:border-neutral-700">
-                <x-placeholder-pattern class="absolute inset-0 size-full stroke-gray-900/20 dark:stroke-neutral-100/20" />
-            </div>
+    <div class="mx-auto w-full max-w-4xl space-y-6">
+        <div class="flex flex-wrap items-center justify-between gap-4">
+            <flux:heading size="xl" level="1">Meus rascunhos</flux:heading>
+            <flux:button :href="route('reimbursements.create')" variant="primary" icon="plus" wire:navigate>
+                Nova solicitação
+            </flux:button>
         </div>
-        <div class="relative h-full flex-1 overflow-hidden rounded-xl border border-neutral-200 dark:border-neutral-700">
-            <x-placeholder-pattern class="absolute inset-0 size-full stroke-gray-900/20 dark:stroke-neutral-100/20" />
-        </div>
+
+        @forelse ($drafts as $draft)
+            <div class="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-zinc-200 p-4 dark:border-zinc-700" data-test="draft-item">
+                <div>
+                    <flux:heading>{{ \Illuminate\Support\Str::limit($draft->justification, 80) }}</flux:heading>
+                    <flux:text size="sm">
+                        {{ $draft->department }} · R$ {{ $draft->total_requested }} ·
+                        atualizado em {{ $draft->updated_at->format('d/m/Y H:i') }}
+                    </flux:text>
+                </div>
+                <flux:button :href="route('reimbursements.edit', $draft)" size="sm" wire:navigate>Continuar</flux:button>
+            </div>
+        @empty
+            <flux:text>Você não tem rascunhos. Comece uma nova solicitação.</flux:text>
+        @endforelse
     </div>
 </x-layouts::app>
