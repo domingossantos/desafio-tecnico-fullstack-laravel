@@ -3,7 +3,8 @@
 use App\Enums\RequestStatus;
 use Illuminate\Support\Facades\Route;
 
-Route::view('/', 'welcome')->name('home');
+// A raiz não tem página própria: leva ao dashboard (logado) ou ao login.
+Route::get('/', fn () => redirect()->route(auth()->check() ? 'dashboard' : 'login'))->name('home');
 
 Route::middleware(['auth', 'verified'])->group(function () {
     Route::get('dashboard', fn () => view('dashboard', [
