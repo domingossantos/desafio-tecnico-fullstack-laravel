@@ -11,9 +11,15 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::get('dashboard', DashboardController::class)->name('dashboard');
 
     Route::get('solicitacoes', [ReimbursementRequestController::class, 'index'])->name('reimbursements.index');
-    Route::livewire('solicitacoes/nova', 'pages::reimbursements.form')->name('reimbursements.create');
+    Route::get('solicitacoes/nova', [ReimbursementRequestController::class, 'create'])->name('reimbursements.create');
+    Route::post('solicitacoes', [ReimbursementRequestController::class, 'store'])->name('reimbursements.store');
     Route::livewire('solicitacoes/{reimbursementRequest}', 'pages::reimbursements.show')->whereNumber('reimbursementRequest')->name('reimbursements.show');
-    Route::livewire('solicitacoes/{reimbursementRequest}/editar', 'pages::reimbursements.form')->whereNumber('reimbursementRequest')->name('reimbursements.edit');
+
+    // Formulário em etapas de um rascunho: 1. solicitante, 2. despesas, 3. revisão e envio.
+    Route::get('solicitacoes/{reimbursementRequest}/editar', [ReimbursementRequestController::class, 'edit'])->whereNumber('reimbursementRequest')->name('reimbursements.edit');
+    Route::put('solicitacoes/{reimbursementRequest}', [ReimbursementRequestController::class, 'update'])->whereNumber('reimbursementRequest')->name('reimbursements.update');
+    Route::put('solicitacoes/{reimbursementRequest}/despesas', [ReimbursementRequestController::class, 'updateExpenses'])->whereNumber('reimbursementRequest')->name('reimbursements.expenses.update');
+    Route::post('solicitacoes/{reimbursementRequest}/enviar', [ReimbursementRequestController::class, 'submit'])->whereNumber('reimbursementRequest')->name('reimbursements.submit');
 });
 
 require __DIR__.'/settings.php';

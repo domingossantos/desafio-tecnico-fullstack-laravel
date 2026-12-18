@@ -1,4 +1,4 @@
-import { Head, usePage } from '@inertiajs/react';
+import { Head, Link, usePage } from '@inertiajs/react';
 import { ArrowRight, CircleCheck, FilePen, FilePlus2, ListChecks } from 'lucide-react';
 import { Alert, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
@@ -29,18 +29,17 @@ const breadcrumbs: BreadcrumbItem[] = [
     },
 ];
 
-// Links comuns (<a>): o wizard e os rascunhos ainda são Livewire.
 const shortcuts = [
     {
         title: 'Nova solicitação',
         description: 'Cadastre as despesas e envie para análise.',
-        href: create().url,
+        href: create(),
         icon: FilePlus2,
     },
     {
         title: 'Minhas solicitações',
         description: 'Acompanhe a situação e o resultado de cada uma.',
-        href: index().url,
+        href: index(),
         icon: ListChecks,
     },
 ];
@@ -72,7 +71,7 @@ export default function Dashboard({ drafts }: { drafts: Draft[] }) {
 
                 <div className="grid gap-4 sm:grid-cols-2">
                     {shortcuts.map((shortcut) => (
-                        <a
+                        <Link
                             key={shortcut.title}
                             href={shortcut.href}
                             className="group rounded-xl focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
@@ -91,7 +90,7 @@ export default function Dashboard({ drafts }: { drafts: Draft[] }) {
                                     <ArrowRight className="size-4 text-muted-foreground transition-transform group-hover:translate-x-1" />
                                 </CardHeader>
                             </Card>
-                        </a>
+                        </Link>
                     ))}
                 </div>
 
@@ -129,7 +128,7 @@ export default function Dashboard({ drafts }: { drafts: Draft[] }) {
                                         </p>
                                     </div>
                                     <Button variant="outline" size="sm" asChild>
-                                        <a href={draft.editUrl}>Continuar</a>
+                                        <Link href={draft.editUrl}>Continuar</Link>
                                     </Button>
                                 </li>
                             ))}

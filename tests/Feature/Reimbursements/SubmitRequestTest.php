@@ -9,7 +9,6 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Queue;
 use Inertia\Testing\AssertableInertia as Assert;
-use Livewire\Livewire;
 
 uses(RefreshDatabase::class);
 
@@ -96,10 +95,8 @@ test('a rolled back submit leaves the request as a draft', function () {
 test('the review step submits the request and opens its details', function () {
     $draft = ReimbursementRequest::factory()->withExpenses(2)->create();
 
-    Livewire::actingAs($draft->user)->withQueryParams(['etapa' => 3])
-        ->test('pages::reimbursements.form', ['reimbursementRequest' => $draft])
-        ->call('submit')
-        ->assertHasNoErrors()
+    $this->actingAs($draft->user)
+        ->post(route('reimbursements.submit', $draft))
         ->assertRedirect(route('reimbursements.show', $draft));
 
     $draft->refresh();
@@ -110,17 +107,37 @@ test('the review step submits the request and opens its details', function () {
     Queue::assertPushed(ProcessReimbursementRequest::class, 1);
 });
 
+test('submitting from the react screen opens the details page with a full visit', function () {
+    $draft = ReimbursementRequest::factory()->withExpenses(1)->create();
+
+    // A tela de detalhes ainda não é Inertia: o servidor pede uma navegação completa (409).
+    $this->actingAs($draft->user)
+        ->post(route('reimbursements.submit', $draft), [], ['X-Inertia' => 'true'])
+        ->assertStatus(409)
+        ->assertHeader('X-Inertia-Location', route('reimbursements.show', $draft));
+});
+
 test('a request submitted in another tab cannot be submitted again from the form', function () {
     $draft = ReimbursementRequest::factory()->withExpenses(1)->create();
 
-    $form = Livewire::actingAs($draft->user)->withQueryParams(['etapa' => 3])
-        ->test('pages::reimbursements.form', ['reimbursementRequest' => $draft]);
-
     app(SubmitRequest::class)->handle($draft);
 
-    $form->call('submit')->assertForbidden();
+    $this->actingAs($draft->user)
+        ->post(route('reimbursements.submit', $draft))
+        ->assertForbidden();
 
     Queue::assertPushed(ProcessReimbursementRequest::class, 1);
+});
+
+test('another user cannot submit a draft', function () {
+    $draft = ReimbursementRequest::factory()->withExpenses(1)->create();
+
+    $this->actingAs(User::factory()->create())
+        ->post(route('reimbursements.submit', $draft))
+        ->assertForbidden();
+
+    expect($draft->fresh()->status)->toBe(RequestStatus::Draft);
+    Queue::assertNothingPushed();
 });
 
 test('dashboard shows the protocol after submitting', function () {

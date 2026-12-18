@@ -108,10 +108,10 @@ export default function ReimbursementIndex({
                         </p>
                     </div>
                     <Button asChild>
-                        <a href={create().url}>
+                        <Link href={create()}>
                             <FilePlus2 />
                             Nova solicitação
-                        </a>
+                        </Link>
                     </Button>
                 </div>
 

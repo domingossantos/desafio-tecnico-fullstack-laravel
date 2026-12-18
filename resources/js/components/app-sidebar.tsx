@@ -31,7 +31,6 @@ const mainNavItems: NavItem[] = [
         title: 'Nova solicitação',
         href: create(),
         icon: FilePlus2,
-        fullPageLoad: true,
     },
 ];
 

@@ -100,7 +100,7 @@ new #[Title('Detalhes da solicitação')] class extends Component {
 
         <div class="flex gap-2">
             @can('update', $request)
-                <flux:button :href="route('reimbursements.edit', $request)" variant="primary" icon="pencil-square" wire:navigate>
+                <flux:button :href="route('reimbursements.edit', $request)" variant="primary" icon="pencil-square">
                     Continuar edição
                 </flux:button>
             @endcan

@@ -5,16 +5,30 @@ use App\Models\ReimbursementRequest;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Inertia\Testing\AssertableInertia as Assert;
-use Livewire\Livewire;
 
 uses(RefreshDatabase::class);
 
-const FORM = 'pages::reimbursements.form';
+/**
+ * Dados válidos da etapa 1.
+ */
+function requesterData(array $overrides = []): array
+{
+    return [
+        'requester_name' => 'Joana Fictícia',
+        'cpf' => '529.982.247-25',
+        'email' => 'joana@example.com',
+        'department' => 'Comercial',
+        'justification' => 'Visita a cliente.',
+        ...$overrides,
+    ];
+}
 
+/**
+ * Uma despesa válida da etapa 2.
+ */
 function formExpense(array $overrides = []): array
 {
     return [
-        'key' => 'new-'.fake()->unique()->lexify('????????'),
         'id' => null,
         'category' => 'transport',
         'description' => 'Táxi até o cliente',
@@ -34,33 +48,47 @@ function formExpense(array $overrides = []): array
 
 test('guests are redirected to login', function () {
     $this->get(route('reimbursements.create'))->assertRedirect(route('login'));
+    $this->post(route('reimbursements.store'), requesterData())->assertRedirect(route('login'));
 });
 
 test('create page starts on step 1 with the user data', function () {
     $user = User::factory()->create(['name' => 'Joana Fictícia', 'email' => 'joana@example.com']);
 
-    $this->actingAs($user)->get(route('reimbursements.create'))->assertOk()->assertSee('Nova solicitação de reembolso');
-
-    Livewire::actingAs($user)->test(FORM)
-        ->assertSet('step', 1)
-        ->assertSet('requester_name', 'Joana Fictícia')
-        ->assertSet('email', 'joana@example.com');
+    $this->actingAs($user)->get(route('reimbursements.create'))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->component('reimbursements/form')
+            ->where('draft', null)
+            ->where('step', 1)
+            ->where('requester.requester_name', 'Joana Fictícia')
+            ->where('requester.email', 'joana@example.com')
+            ->where('requester.cpf', '')
+            ->has('expenses', 0)
+            ->has('categories', 6)
+            ->where('categories.0', ['value' => 'food', 'label' => 'Alimentação'])
+        );
 });
 
-test('another user cannot open a draft', function () {
-    $draft = ReimbursementRequest::factory()->create();
+test('another user cannot open or change a draft', function () {
+    $draft = ReimbursementRequest::factory()->create(['department' => 'Comercial']);
+    $intruder = User::factory()->create();
 
-    $this->actingAs(User::factory()->create())
-        ->get(route('reimbursements.edit', $draft))
-        ->assertForbidden();
+    $this->actingAs($intruder)->get(route('reimbursements.edit', $draft))->assertForbidden();
+    $this->actingAs($intruder)->put(route('reimbursements.update', $draft), requesterData(['department' => 'Invadido']))->assertForbidden();
+    $this->actingAs($intruder)->put(route('reimbursements.expenses.update', $draft), ['expenses' => [formExpense()]])->assertForbidden();
+
+    expect($draft->fresh()->department)->toBe('Comercial')
+        ->and($draft->expenses()->count())->toBe(0);
 });
 
 test('a request that is no longer a draft cannot be edited', function () {
-    $request = ReimbursementRequest::factory()->pending()->create();
+    $request = ReimbursementRequest::factory()->pending()->create(['department' => 'Comercial']);
 
-    $this->actingAs($request->user)
-        ->get(route('reimbursements.edit', $request))
-        ->assertForbidden();
+    $this->actingAs($request->user)->get(route('reimbursements.edit', $request))->assertForbidden();
+    $this->actingAs($request->user)->put(route('reimbursements.update', $request), requesterData(['department' => 'Alterado']))->assertForbidden();
+    $this->actingAs($request->user)->put(route('reimbursements.expenses.update', $request), ['expenses' => [formExpense()]])->assertForbidden();
+
+    expect($request->fresh()->department)->toBe('Comercial');
 });
 
 /*
@@ -72,16 +100,11 @@ test('a request that is no longer a draft cannot be edited', function () {
 test('step 1 validates the requester data on the server', function (string $field, string $value, string $message) {
     $user = User::factory()->create();
 
-    Livewire::actingAs($user)->test(FORM)
-        ->set('requester_name', 'Joana Fictícia')
-        ->set('cpf', '529.982.247-25')
-        ->set('email', 'joana@example.com')
-        ->set('department', 'Comercial')
-        ->set('justification', 'Visita a cliente.')
-        ->set($field, $value)
-        ->call('next')
-        ->assertHasErrors([$field => $message])
-        ->assertSet('step', 1);
+    $this->actingAs($user)
+        ->from(route('reimbursements.create'))
+        ->post(route('reimbursements.store'), requesterData([$field => $value]))
+        ->assertRedirect(route('reimbursements.create'))
+        ->assertSessionHasErrors([$field => $message]);
 
     expect(ReimbursementRequest::count())->toBe(0);
 })->with([
@@ -97,18 +120,12 @@ test('step 1 validates the requester data on the server', function (string $fiel
 test('advancing from step 1 saves the draft and opens its address on step 2', function () {
     $user = User::factory()->create();
 
-    $component = Livewire::actingAs($user)->test(FORM)
-        ->set('requester_name', 'Joana Fictícia')
-        ->set('cpf', '529.982.247-25')
-        ->set('email', 'joana@example.com')
-        ->set('department', 'Comercial')
-        ->set('justification', 'Visita a cliente.')
-        ->call('next')
-        ->assertHasNoErrors();
+    $response = $this->actingAs($user)->post(route('reimbursements.store'), requesterData());
 
     $draft = ReimbursementRequest::sole();
 
-    $component->assertRedirect(route('reimbursements.edit', ['reimbursementRequest' => $draft, 'etapa' => 2]));
+    $response->assertSessionHasNoErrors()
+        ->assertRedirect(route('reimbursements.edit', ['reimbursementRequest' => $draft, 'etapa' => 2]));
 
     expect($draft->user_id)->toBe($user->id)
         ->and($draft->cpf)->toBe('52998224725')
@@ -118,13 +135,10 @@ test('advancing from step 1 saves the draft and opens its address on step 2', fu
 test('changing step 1 of an existing draft updates it', function () {
     $draft = ReimbursementRequest::factory()->create(['department' => 'Comercial']);
 
-    Livewire::actingAs($draft->user)->test(FORM, ['reimbursementRequest' => $draft])
-        ->set('department', 'Marketing')
-        ->call('next')
-        ->assertHasNoErrors()
-        ->assertSet('step', 2)
-        ->assertCount('expenses', 1)
-        ->assertNoRedirect();
+    $this->actingAs($draft->user)
+        ->put(route('reimbursements.update', $draft), requesterData(['department' => 'Marketing']))
+        ->assertSessionHasNoErrors()
+        ->assertRedirect(route('reimbursements.edit', ['reimbursementRequest' => $draft, 'etapa' => 2]));
 
     expect($draft->fresh()->department)->toBe('Marketing')
         ->and(ReimbursementRequest::count())->toBe(1);
@@ -139,21 +153,19 @@ test('changing step 1 of an existing draft updates it', function () {
 test('step 2 requires at least one expense', function () {
     $draft = ReimbursementRequest::factory()->create();
 
-    Livewire::actingAs($draft->user)->withQueryParams(['etapa' => 2])->test(FORM, ['reimbursementRequest' => $draft])
-        ->set('expenses', [])
-        ->call('next')
-        ->assertHasErrors(['expenses' => 'Adicione pelo menos uma despesa.'])
-        ->assertSet('step', 2);
+    $this->actingAs($draft->user)
+        ->put(route('reimbursements.expenses.update', $draft), ['expenses' => []])
+        ->assertSessionHasErrors(['expenses' => 'Adicione pelo menos uma despesa.']);
 });
 
 test('step 2 validates each expense on the server', function (string $field, string $value, string $message) {
     $draft = ReimbursementRequest::factory()->create();
 
-    Livewire::actingAs($draft->user)->withQueryParams(['etapa' => 2])->test(FORM, ['reimbursementRequest' => $draft])
-        ->set('expenses', [formExpense(), formExpense([$field => $value])])
-        ->call('next')
-        ->assertHasErrors(["expenses.1.{$field}" => $message])
-        ->assertSet('step', 2);
+    $this->actingAs($draft->user)
+        ->put(route('reimbursements.expenses.update', $draft), [
+            'expenses' => [formExpense(), formExpense([$field => $value])],
+        ])
+        ->assertSessionHasErrors(["expenses.1.{$field}" => $message]);
 
     expect($draft->expenses()->count())->toBe(0);
 })->with([
@@ -169,50 +181,49 @@ test('step 2 validates each expense on the server', function (string $field, str
     'comprovante vazio' => ['receipt_number', '', 'O campo comprovante é obrigatório.'],
 ]);
 
+test('the rejection rules do not block saving the expenses', function () {
+    $draft = ReimbursementRequest::factory()->create();
+
+    // Valor acima do limite, data futura e comprovante repetido só são avaliados na análise assíncrona.
+    $this->actingAs($draft->user)
+        ->put(route('reimbursements.expenses.update', $draft), ['expenses' => [
+            formExpense(['amount' => '9.999,99', 'spent_on' => now()->addYear()->format('Y-m-d'), 'receipt_number' => 'NF-1']),
+            formExpense(['receipt_number' => 'NF-1']),
+        ]])
+        ->assertSessionHasNoErrors();
+
+    expect($draft->expenses()->count())->toBe(2);
+});
+
 test('a draft can be saved with several expenses', function () {
     $draft = ReimbursementRequest::factory()->create();
 
-    $component = Livewire::actingAs($draft->user)->withQueryParams(['etapa' => 2])->test(FORM, ['reimbursementRequest' => $draft])
-        ->assertCount('expenses', 1);
-
-    $component
-        ->set('expenses.0.category', 'food')
-        ->set('expenses.0.description', 'Almoço')
-        ->set('expenses.0.spent_on', '2026-03-02')
-        ->set('expenses.0.amount', '45,90')
-        ->set('expenses.0.receipt_number', 'NF-1')
-        ->call('addExpense')
-        ->set('expenses.1', formExpense(['amount' => '1.200,00', 'category' => 'lodging']))
-        ->call('addExpense')
-        ->set('expenses.2', formExpense(['amount' => '0,10', 'notes' => 'Estacionamento rápido']))
-        ->call('next')
-        ->assertHasNoErrors()
-        ->assertSet('step', 3)
-        ->assertSee('R$ 1.246,00');
+    $this->actingAs($draft->user)
+        ->put(route('reimbursements.expenses.update', $draft), ['expenses' => [
+            formExpense(['category' => 'food', 'description' => 'Almoço', 'amount' => '45,90']),
+            formExpense(['amount' => '1.200,00', 'category' => 'lodging']),
+            formExpense(['amount' => '0,10', 'notes' => 'Estacionamento rápido']),
+        ]])
+        ->assertSessionHasNoErrors()
+        ->assertRedirect(route('reimbursements.edit', ['reimbursementRequest' => $draft, 'etapa' => 3]));
 
     $draft->refresh();
 
     expect($draft->expenses()->count())->toBe(3)
         ->and($draft->total_requested_cents)->toBe(124_600)
-        ->and(collect($component->get('expenses'))->pluck('id')->filter()->count())->toBe(3);
+        ->and($draft->expenses()->where('notes', 'Estacionamento rápido')->exists())->toBeTrue();
 });
 
 test('expenses can be edited, removed and added to a saved draft', function () {
     $draft = ReimbursementRequest::factory()->create();
     [$kept, $removed] = Expense::factory()->for($draft)->count(2)->create(['amount_cents' => 10_000]);
 
-    $component = Livewire::actingAs($draft->user)->withQueryParams(['etapa' => 2])->test(FORM, ['reimbursementRequest' => $draft]);
-
-    $keys = collect($component->get('expenses'))->pluck('key', 'id');
-
-    $component
-        ->set('expenses.0.amount', '250,00')
-        ->call('removeExpense', $keys[$removed->id])
-        ->call('addExpense')
-        ->set('expenses.1', formExpense(['amount' => '30,00']))
-        ->call('next')
-        ->assertHasNoErrors()
-        ->assertSet('step', 3);
+    $this->actingAs($draft->user)
+        ->put(route('reimbursements.expenses.update', $draft), ['expenses' => [
+            formExpense(['id' => $kept->id, 'amount' => '250,00']),
+            formExpense(['amount' => '30,00']),
+        ]])
+        ->assertSessionHasNoErrors();
 
     expect($kept->fresh()->amount_cents)->toBe(25_000)
         ->and($removed->fresh())->toBeNull()
@@ -220,15 +231,18 @@ test('expenses can be edited, removed and added to a saved draft', function () {
         ->and($draft->fresh()->total_requested_cents)->toBe(28_000);
 });
 
-test('removing an expense only takes effect when advancing', function () {
+test('an expense id from another request is never changed', function () {
     $draft = ReimbursementRequest::factory()->create();
-    $expense = Expense::factory()->for($draft)->create();
+    $foreign = Expense::factory()->create(['description' => 'Despesa de outra pessoa']);
 
-    Livewire::actingAs($draft->user)->withQueryParams(['etapa' => 2])->test(FORM, ['reimbursementRequest' => $draft])
-        ->call('removeExpense', 'expense-'.$expense->id)
-        ->assertCount('expenses', 0);
+    $this->actingAs($draft->user)
+        ->put(route('reimbursements.expenses.update', $draft), ['expenses' => [
+            formExpense(['id' => $foreign->id, 'description' => 'Tentativa de alteração']),
+        ]])
+        ->assertSessionHasNoErrors();
 
-    expect($expense->fresh())->not->toBeNull();
+    expect($foreign->fresh()->description)->toBe('Despesa de outra pessoa')
+        ->and($draft->expenses()->sole()->description)->toBe('Tentativa de alteração');
 });
 
 /*
@@ -244,38 +258,51 @@ test('resuming a draft loads its data and expenses', function () {
         'department' => 'Comercial',
     ]);
     $expense = Expense::factory()->for($draft)->create([
+        'category' => 'lodging',
         'amount_cents' => 123_456,
         'spent_on' => '2026-03-05',
         'receipt_number' => 'NF-77',
+        'notes' => null,
     ]);
 
-    Livewire::actingAs($draft->user)->withQueryParams(['etapa' => 2])->test(FORM, ['reimbursementRequest' => $draft])
-        ->assertSet('step', 2)
-        ->assertSet('requester_name', 'Joana Fictícia')
-        ->assertSet('cpf', '529.982.247-25')
-        ->assertSet('department', 'Comercial')
-        ->assertSet('expenses.0.id', $expense->id)
-        ->assertSet('expenses.0.amount', '1.234,56')
-        ->assertSet('expenses.0.spent_on', '2026-03-05')
-        ->assertSet('expenses.0.receipt_number', 'NF-77');
+    $this->actingAs($draft->user)
+        ->get(route('reimbursements.edit', ['reimbursementRequest' => $draft, 'etapa' => 2]))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->component('reimbursements/form')
+            ->where('step', 2)
+            ->where('draft.id', $draft->id)
+            ->where('requester.requester_name', 'Joana Fictícia')
+            ->where('requester.cpf', '529.982.247-25')
+            ->where('requester.department', 'Comercial')
+            ->where('expenses.0', [
+                'id' => $expense->id,
+                'category' => 'lodging',
+                'description' => $expense->description,
+                'spent_on' => '2026-03-05',
+                'amount' => '1.234,56',
+                'receipt_number' => 'NF-77',
+                'notes' => '',
+            ])
+        );
 });
 
-test('resuming without a step opens step 1', function () {
-    $draft = ReimbursementRequest::factory()->withExpenses(1)->create();
+test('the step comes from the url and is limited to what the draft allows', function (mixed $step, int $expected, int $expenses) {
+    $draft = ReimbursementRequest::factory()->withExpenses($expenses)->create();
 
-    Livewire::actingAs($draft->user)->test(FORM, ['reimbursementRequest' => $draft])
-        ->assertSet('step', 1);
-});
+    $this->actingAs($draft->user)
+        ->get(route('reimbursements.edit', ['reimbursementRequest' => $draft, 'etapa' => $step]))
+        ->assertInertia(fn (Assert $page) => $page->where('step', $expected));
+})->with([
+    'sem etapa abre a 1' => [null, 1, 1],
+    'etapa 2' => [2, 2, 1],
+    'revisão com despesas' => [3, 3, 1],
+    'revisão sem despesas volta para a 2' => [3, 2, 0],
+    'etapa acima de 3' => [9, 3, 1],
+    'etapa inválida' => ['abc', 1, 1],
+]);
 
-test('the review step needs saved expenses', function () {
-    $draft = ReimbursementRequest::factory()->create();
-
-    Livewire::actingAs($draft->user)->withQueryParams(['etapa' => 3])->test(FORM, ['reimbursementRequest' => $draft])
-        ->assertSet('step', 2)
-        ->assertCount('expenses', 1);
-});
-
-test('the review step shows the saved data and the submit button', function () {
+test('the review step receives the saved data and the total', function () {
     $draft = ReimbursementRequest::factory()->create(['requester_name' => 'Joana Fictícia', 'cpf' => '52998224725']);
     Expense::factory()->for($draft)->create(['amount_cents' => 70_000, 'description' => 'Diária de hotel']);
     Expense::factory()->for($draft)->create(['amount_cents' => 65_000, 'description' => 'Passagem']);
@@ -284,33 +311,14 @@ test('the review step shows the saved data and the submit button', function () {
     $this->actingAs($draft->user)
         ->get(route('reimbursements.edit', ['reimbursementRequest' => $draft, 'etapa' => 3]))
         ->assertOk()
-        ->assertSee('Rascunho salvo')
-        ->assertSee('Joana Fictícia')
-        ->assertSee('529.982.247-25')
-        ->assertSee('Diária de hotel')
-        ->assertSee('R$ 700,00')
-        ->assertSee('R$ 1.350,00')
-        ->assertSee('Enviar solicitação');
-});
-
-test('going back keeps what was typed', function () {
-    $draft = ReimbursementRequest::factory()->create();
-
-    Livewire::actingAs($draft->user)->withQueryParams(['etapa' => 2])->test(FORM, ['reimbursementRequest' => $draft])
-        ->set('expenses.0.description', 'Almoço')
-        ->call('back')
-        ->assertSet('step', 1)
-        ->assertSet('expenses.0.description', 'Almoço');
-});
-
-test('the expenses step has the live total wired to alpine', function () {
-    $draft = ReimbursementRequest::factory()->create();
-
-    $this->actingAs($draft->user)
-        ->get(route('reimbursements.edit', ['reimbursementRequest' => $draft, 'etapa' => 2]))
-        ->assertOk()
-        ->assertSee('x-text="total"', false)
-        ->assertSee('this.$wire.expenses', false);
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('step', 3)
+            ->where('draft.totalRequested', '1.350,00')
+            ->where('requester.cpf', '529.982.247-25')
+            ->has('expenses', 2)
+            ->where('expenses.0.description', 'Diária de hotel')
+            ->where('expenses.0.amount', '700,00')
+        );
 });
 
 /*
