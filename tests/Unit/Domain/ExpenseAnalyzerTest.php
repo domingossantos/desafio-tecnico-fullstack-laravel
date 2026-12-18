@@ -118,22 +118,27 @@ test('an expense can have several reasons and is counted once', function () {
         ->and($analysis->rejectedCount)->toBe(2);
 });
 
-test('example with totals 1.350 / 650 / 700 / 3 / 1', function () {
-    // Reconstrução: o README não estava disponível, então as despesas foram
-    // montadas para bater com os totais do exemplo do enunciado.
+test('example from the README (RF04)', function () {
+    // Alimentação 150,00 | Transporte 250,00 | Hospedagem 700,00 | Material de escritório 250,00
     $analysis = analyzeExpenses([
-        analyzerExpense(amount: '200,00'),
+        analyzerExpense(amount: '150,00'),
         analyzerExpense(amount: '250,00'),
-        analyzerExpense(amount: '200,00'),
         analyzerExpense(amount: '700,00'),
+        analyzerExpense(amount: '250,00'),
     ]);
 
-    expect($analysis->totalRequestedCents)->toBe(135_000)
+    expect(array_map(fn (ExpenseVerdict $verdict) => $verdict->result, $analysis->verdicts))->toBe([
+        ExpenseResult::Approved,
+        ExpenseResult::Approved,
+        ExpenseResult::Rejected,
+        ExpenseResult::Approved,
+    ])
+        ->and($analysis->verdicts[2]->reasons)->toBe([RejectionReason::AmountAboveLimit])
+        ->and($analysis->totalRequestedCents)->toBe(135_000)
         ->and($analysis->totalApprovedCents)->toBe(65_000)
         ->and($analysis->totalRejectedCents)->toBe(70_000)
         ->and($analysis->approvedCount)->toBe(3)
-        ->and($analysis->rejectedCount)->toBe(1)
-        ->and($analysis->verdicts[3]->reasons)->toBe([RejectionReason::AmountAboveLimit]);
+        ->and($analysis->rejectedCount)->toBe(1);
 });
 
 test('verdicts keep the order and reference of the expenses', function () {
