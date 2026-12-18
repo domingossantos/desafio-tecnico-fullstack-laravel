@@ -178,6 +178,33 @@ test('an empty result explains that the filters found nothing', function () {
 
 /*
 |--------------------------------------------------------------------------
+| Colunas
+|--------------------------------------------------------------------------
+*/
+
+test('shows the processing completion date only when it exists', function () {
+    $user = User::factory()->create();
+    listedRequest($user, 'Depto Aguardando', [
+        'status' => RequestStatus::Pending,
+        'created_at' => '2026-03-01 09:00:00',
+    ]);
+    listedRequest($user, 'Depto Processada', [
+        'status' => RequestStatus::Processed,
+        'created_at' => '2026-03-02 09:00:00',
+        'processed_at' => '2026-03-10 14:35:00',
+    ]);
+
+    // Mais recente primeiro: a processada mostra a data; a aguardando, um traço.
+    Livewire::actingAs($user)->test(LIST_PAGE)
+        ->assertSee('Concluída em')
+        ->assertSeeInOrder([
+            'Depto Processada', 'Processada', '10/03/2026 14:35',
+            'Depto Aguardando', 'Aguardando processamento', '—',
+        ]);
+});
+
+/*
+|--------------------------------------------------------------------------
 | Paginação
 |--------------------------------------------------------------------------
 */

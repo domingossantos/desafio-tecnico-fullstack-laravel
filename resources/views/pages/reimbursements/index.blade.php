@@ -129,6 +129,7 @@ new #[Title('Minhas solicitações')] class extends Component {
                 <flux:table.column>Criada em</flux:table.column>
                 <flux:table.column>Departamento</flux:table.column>
                 <flux:table.column>Status</flux:table.column>
+                <flux:table.column>Concluída em</flux:table.column>
                 <flux:table.column align="end">Solicitado</flux:table.column>
                 <flux:table.column align="end">Aprovado</flux:table.column>
                 <flux:table.column></flux:table.column>
@@ -140,6 +141,7 @@ new #[Title('Minhas solicitações')] class extends Component {
                         <flux:table.cell>{{ $request->created_at->format('d/m/Y') }}</flux:table.cell>
                         <flux:table.cell>{{ $request->department }}</flux:table.cell>
                         <flux:table.cell><x-status-badge :status="$request->status" /></flux:table.cell>
+                        <flux:table.cell data-test="processed-at">{{ $request->processed_at?->format('d/m/Y H:i') ?? '—' }}</flux:table.cell>
                         <flux:table.cell align="end">R$ {{ $request->total_requested }}</flux:table.cell>
                         <flux:table.cell align="end">
                             {{ $request->status === RequestStatus::Processed ? 'R$ '.$request->total_approved : '—' }}
