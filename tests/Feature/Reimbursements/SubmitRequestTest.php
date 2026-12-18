@@ -92,14 +92,14 @@ test('a rolled back submit leaves the request as a draft', function () {
         ->and($draft->fresh()->protocol)->toBeNull();
 });
 
-test('the review step submits the request and goes back to the dashboard', function () {
+test('the review step submits the request and opens its details', function () {
     $draft = ReimbursementRequest::factory()->withExpenses(2)->create();
 
     Livewire::actingAs($draft->user)->withQueryParams(['etapa' => 3])
         ->test('pages::reimbursements.form', ['reimbursementRequest' => $draft])
         ->call('submit')
         ->assertHasNoErrors()
-        ->assertRedirect(route('dashboard'));
+        ->assertRedirect(route('reimbursements.show', $draft));
 
     $draft->refresh();
 

@@ -6,9 +6,14 @@
 
         <div class="flex flex-wrap items-center justify-between gap-4">
             <flux:heading size="xl" level="1">Meus rascunhos</flux:heading>
-            <flux:button :href="route('reimbursements.create')" variant="primary" icon="plus" wire:navigate>
-                Nova solicitação
-            </flux:button>
+            <div class="flex gap-2">
+                <flux:button :href="route('reimbursements.index')" icon="queue-list" wire:navigate>
+                    Todas as solicitações
+                </flux:button>
+                <flux:button :href="route('reimbursements.create')" variant="primary" icon="plus" wire:navigate>
+                    Nova solicitação
+                </flux:button>
+            </div>
         </div>
 
         @forelse ($drafts as $draft)

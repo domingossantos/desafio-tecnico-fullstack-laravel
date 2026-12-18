@@ -112,7 +112,7 @@ new #[Title('Solicitação de reembolso')] class extends Component {
 
         session()->flash('status', "Solicitação enviada. Protocolo {$this->reimbursementRequest->protocol}.");
 
-        $this->redirectRoute('dashboard', navigate: true);
+        $this->redirectRoute('reimbursements.show', $this->reimbursementRequest, navigate: true);
     }
 
     public function back(): void

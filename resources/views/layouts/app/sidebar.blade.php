@@ -15,6 +15,9 @@
                     <flux:sidebar.item icon="home" :href="route('dashboard')" :current="request()->routeIs('dashboard')" wire:navigate>
                         {{ __('Dashboard') }}
                     </flux:sidebar.item>
+                    <flux:sidebar.item icon="queue-list" :href="route('reimbursements.index')" :current="request()->routeIs('reimbursements.index', 'reimbursements.show')" wire:navigate>
+                        Minhas solicitações
+                    </flux:sidebar.item>
                     <flux:sidebar.item icon="document-plus" :href="route('reimbursements.create')" :current="request()->routeIs('reimbursements.create')" wire:navigate>
                         Nova solicitação
                     </flux:sidebar.item>
