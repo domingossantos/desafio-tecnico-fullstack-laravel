@@ -1,6 +1,7 @@
 <?php
 
 use App\Actions\SaveDraft;
+use App\Actions\SubmitRequest;
 use App\Casts\MoneyCast;
 use App\Enums\ExpenseCategory;
 use App\Models\Expense;
@@ -97,6 +98,21 @@ new #[Title('Solicitação de reembolso')] class extends Component {
             unset($this->savedExpenses);
             $this->step = 3;
         }
+    }
+
+    public function submit(SubmitRequest $submitRequest): void
+    {
+        $this->authorize('submit', $this->reimbursementRequest);
+
+        if (! $submitRequest->handle($this->reimbursementRequest)) {
+            $this->addError('submit', 'Não foi possível enviar: a solicitação já foi enviada ou não tem despesas.');
+
+            return;
+        }
+
+        session()->flash('status', "Solicitação enviada. Protocolo {$this->reimbursementRequest->protocol}.");
+
+        $this->redirectRoute('dashboard', navigate: true);
     }
 
     public function back(): void
@@ -377,7 +393,7 @@ new #[Title('Solicitação de reembolso')] class extends Component {
     @if ($step === 3)
         <div class="space-y-6" data-test="step-review">
             <flux:callout icon="check-circle" variant="success" heading="Rascunho salvo">
-                Confira os dados abaixo. Você pode voltar e alterar o que precisar.
+                Confira os dados abaixo. Você pode voltar e alterar o que precisar antes de enviar.
             </flux:callout>
 
             <div class="rounded-xl border border-zinc-200 p-4 dark:border-zinc-700">
@@ -425,9 +441,22 @@ new #[Title('Solicitação de reembolso')] class extends Component {
                 </div>
             </div>
 
-            <div class="flex justify-between">
+            <flux:error name="submit" />
+
+            <div class="flex flex-wrap justify-between gap-2">
                 <flux:button wire:click="back" variant="ghost">Voltar</flux:button>
-                <flux:button :href="route('dashboard')" wire:navigate>Continuar depois</flux:button>
+                <div class="flex gap-2">
+                    <flux:button :href="route('dashboard')" wire:navigate>Continuar depois</flux:button>
+                    <flux:button
+                        wire:click="submit"
+                        wire:confirm="Depois de enviada, a solicitação não poderá mais ser alterada. Enviar agora?"
+                        variant="primary"
+                        icon="paper-airplane"
+                        data-test="submit-button"
+                    >
+                        Enviar solicitação
+                    </flux:button>
+                </div>
             </div>
         </div>
     @endif

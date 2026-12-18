@@ -22,6 +22,20 @@ test('a user cannot view or edit another user request', function (RequestStatus 
         ->and($intruder->can('update', $request))->toBeFalse();
 })->with(RequestStatus::cases());
 
+test('only the owner can submit, and only a draft', function (RequestStatus $status, bool $ownerCan) {
+    $request = ReimbursementRequest::factory()->create(['status' => $status]);
+
+    expect($request->user->can('submit', $request))->toBe($ownerCan)
+        ->and(User::factory()->create()->can('submit', $request))->toBeFalse();
+})->with(array_map(fn (RequestStatus $status) => [$status, $status === RequestStatus::Draft], RequestStatus::cases()));
+
+test('only the owner can retry, and only a failed request', function (RequestStatus $status, bool $ownerCan) {
+    $request = ReimbursementRequest::factory()->create(['status' => $status]);
+
+    expect($request->user->can('retry', $request))->toBe($ownerCan)
+        ->and(User::factory()->create()->can('retry', $request))->toBeFalse();
+})->with(array_map(fn (RequestStatus $status) => [$status, $status === RequestStatus::Failed], RequestStatus::cases()));
+
 test('owner can edit a draft', function () {
     $owner = User::factory()->create();
     $request = ReimbursementRequest::factory()->for($owner)->create();

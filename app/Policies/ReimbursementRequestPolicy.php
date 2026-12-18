@@ -24,4 +24,21 @@ class ReimbursementRequestPolicy
         return $this->view($user, $request)
             && $request->status === RequestStatus::Draft;
     }
+
+    /**
+     * Enviar segue a mesma regra de editar: só o dono, só rascunho.
+     */
+    public function submit(User $user, ReimbursementRequest $request): bool
+    {
+        return $this->update($user, $request);
+    }
+
+    /**
+     * Só o dono reprocessa, e apenas solicitações que falharam por erro técnico.
+     */
+    public function retry(User $user, ReimbursementRequest $request): bool
+    {
+        return $this->view($user, $request)
+            && $request->status === RequestStatus::Failed;
+    }
 }

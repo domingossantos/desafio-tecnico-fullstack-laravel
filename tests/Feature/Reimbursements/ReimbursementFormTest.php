@@ -274,7 +274,7 @@ test('the review step needs saved expenses', function () {
         ->assertCount('expenses', 1);
 });
 
-test('the review step shows the saved data and no submit button yet', function () {
+test('the review step shows the saved data and the submit button', function () {
     $draft = ReimbursementRequest::factory()->create(['requester_name' => 'Joana Fictícia', 'cpf' => '52998224725']);
     Expense::factory()->for($draft)->create(['amount_cents' => 70_000, 'description' => 'Diária de hotel']);
     Expense::factory()->for($draft)->create(['amount_cents' => 65_000, 'description' => 'Passagem']);
@@ -289,7 +289,7 @@ test('the review step shows the saved data and no submit button yet', function (
         ->assertSee('Diária de hotel')
         ->assertSee('R$ 700,00')
         ->assertSee('R$ 1.350,00')
-        ->assertDontSee('Enviar');
+        ->assertSee('Enviar solicitação');
 });
 
 test('going back keeps what was typed', function () {

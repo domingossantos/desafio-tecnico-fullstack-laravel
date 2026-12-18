@@ -1,5 +1,9 @@
 <x-layouts::app :title="__('Dashboard')">
     <div class="mx-auto w-full max-w-4xl space-y-6">
+        @if (session('status'))
+            <flux:callout icon="check-circle" variant="success" :heading="session('status')" data-test="status-message" />
+        @endif
+
         <div class="flex flex-wrap items-center justify-between gap-4">
             <flux:heading size="xl" level="1">Meus rascunhos</flux:heading>
             <flux:button :href="route('reimbursements.create')" variant="primary" icon="plus" wire:navigate>
