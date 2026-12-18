@@ -317,7 +317,7 @@ new #[Title('Solicitação de reembolso')] class extends Component {
             <flux:textarea wire:model="justification" label="Justificativa" rows="3" required />
 
             <div class="flex justify-between">
-                <flux:button :href="route('dashboard')" variant="ghost" wire:navigate>Cancelar</flux:button>
+                <flux:button :href="route('dashboard')" variant="ghost">Cancelar</flux:button>
                 <flux:button type="submit" variant="primary" data-test="next-button">Avançar</flux:button>
             </div>
         </form>
@@ -446,7 +446,7 @@ new #[Title('Solicitação de reembolso')] class extends Component {
             <div class="flex flex-wrap justify-between gap-2">
                 <flux:button wire:click="back" variant="ghost">Voltar</flux:button>
                 <div class="flex gap-2">
-                    <flux:button :href="route('dashboard')" wire:navigate>Continuar depois</flux:button>
+                    <flux:button :href="route('dashboard')">Continuar depois</flux:button>
                     <flux:button
                         wire:click="submit"
                         wire:confirm="Depois de enviada, a solicitação não poderá mais ser alterada. Enviar agora?"

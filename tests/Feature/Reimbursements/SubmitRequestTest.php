@@ -8,6 +8,7 @@ use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Queue;
+use Inertia\Testing\AssertableInertia as Assert;
 use Livewire\Livewire;
 
 uses(RefreshDatabase::class);
@@ -128,5 +129,5 @@ test('dashboard shows the protocol after submitting', function () {
     $this->actingAs($user)
         ->withSession(['status' => 'Solicitação enviada. Protocolo REE-2026-000042.'])
         ->get(route('dashboard'))
-        ->assertSee('Solicitação enviada. Protocolo REE-2026-000042.');
+        ->assertInertia(fn (Assert $page) => $page->where('flash.status', 'Solicitação enviada. Protocolo REE-2026-000042.'));
 });

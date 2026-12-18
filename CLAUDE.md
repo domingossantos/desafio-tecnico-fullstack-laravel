@@ -5,7 +5,8 @@ O enunciado completo está no `README.md` (não altere esse arquivo). Este arqui
 ## Stack (decidida, não troque)
 
 - PHP 8.4, Laravel 12
-- Livewire 4 + Flux UI (starter kit oficial do Livewire), Alpine para interações só de cliente
+- React 19 + TypeScript + Inertia 2 + shadcn/ui (starter kit oficial de React do Laravel 12), Wayfinder para rotas tipadas
+  - Migração em andamento na branch `feature/frontend-react`: as telas de reembolso (wizard, listagem, detalhes) ainda são Livewire 4 + Flux até as etapas R2/R3; os links entre as duas stacks recarregam a página.
 - PostgreSQL
 - Filas: Redis + Laravel Horizon (o código deve funcionar igual com `QUEUE_CONNECTION=database`)
 - Testes: Pest
@@ -15,7 +16,7 @@ O enunciado completo está no `README.md` (não altere esse arquivo). Este arqui
 ## Princípios
 
 - Código simples e legível acima de tudo. Nada de Repository Pattern, DDD, Services genéricos, API REST separada ou DTOs desnecessários.
-- Camadas: Livewire (UI) → Actions (casos de uso) → Eloquent Models. Regras de negócio puras em `app/Domain`.
+- Camadas: React (UI) → Controllers + Form Requests (Inertia, sem API REST) → Actions (casos de uso) → Eloquent Models. Regras de negócio puras em `app/Domain`.
 - Validação sempre no servidor. Autorização sempre por Policy.
 - Toda escrita com mais de uma tabela vai em `DB::transaction`.
 - Evitar N+1: usar eager loading e totais gravados na solicitação.

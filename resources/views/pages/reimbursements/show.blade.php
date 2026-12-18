@@ -80,7 +80,7 @@ new #[Title('Detalhes da solicitação')] class extends Component {
     @endif
 
     <div>
-        <flux:link :href="route('reimbursements.index')" wire:navigate class="text-sm">&larr; Minhas solicitações</flux:link>
+        <flux:link :href="route('reimbursements.index')" class="text-sm">&larr; Minhas solicitações</flux:link>
     </div>
 
     <div class="flex flex-wrap items-start justify-between gap-4">

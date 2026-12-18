@@ -59,15 +59,17 @@ jobs:
       - name: Dependências PHP
         run: composer install --no-interaction --prefer-dist --no-progress
 
-      - name: Dependências e build do frontend
-        run: |
-          npm ci
-          npm run build
-
+      # Antes do build: o Wayfinder roda o artisan para gerar as rotas tipadas.
       - name: Preparar o ambiente
         run: |
           cp .env.example .env
           php artisan key:generate
+
+      - name: Dependências e build do frontend
+        run: |
+          npm ci
+          npm run types:check
+          npm run build
 
       - name: Estilo (Pint)
         run: vendor/bin/pint --test

@@ -4,6 +4,7 @@ use App\Models\Expense;
 use App\Models\ReimbursementRequest;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Inertia\Testing\AssertableInertia as Assert;
 use Livewire\Livewire;
 
 uses(RefreshDatabase::class);
@@ -326,8 +327,10 @@ test('dashboard lists only the user drafts with a link to resume', function () {
 
     $this->actingAs($user)->get(route('dashboard'))
         ->assertOk()
-        ->assertSee('Rascunho para retomar')
-        ->assertSee(route('reimbursements.edit', $draft))
-        ->assertDontSee('Já enviada')
-        ->assertDontSee('Rascunho de outra pessoa');
+        ->assertInertia(fn (Assert $page) => $page
+            ->component('dashboard')
+            ->has('drafts', 1)
+            ->where('drafts.0.justification', 'Rascunho para retomar')
+            ->where('drafts.0.editUrl', route('reimbursements.edit', $draft))
+        );
 });

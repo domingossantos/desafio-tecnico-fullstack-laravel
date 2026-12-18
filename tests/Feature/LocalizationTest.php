@@ -2,6 +2,7 @@
 
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Inertia\Testing\AssertableInertia as Assert;
 
 uses(RefreshDatabase::class);
 
@@ -10,27 +11,21 @@ test('application uses pt_BR locale and Sao Paulo timezone', function () {
         ->and(config('app.timezone'))->toBe('America/Sao_Paulo');
 });
 
-test('login screen is translated', function () {
-    $this->get(route('login'))
+// Os textos das telas ficam nos componentes React (resources/js/pages), já em
+// português. Aqui conferimos que cada rota entrega a tela certa e que as
+// mensagens geradas pelo servidor estão traduzidas.
+test('auth screens are rendered by the react pages', function (string $route, string $component) {
+    $this->get(route($route))
         ->assertOk()
-        ->assertSee('Acesse sua conta')
-        ->assertSee('Esqueceu sua senha?')
-        ->assertSee('Entrar');
-});
+        ->assertInertia(fn (Assert $page) => $page->component($component));
+})->with([
+    'login' => ['login', 'auth/login'],
+    'cadastro' => ['register', 'auth/register'],
+    'esqueci a senha' => ['password.request', 'auth/forgot-password'],
+]);
 
-test('register screen is translated', function () {
-    $this->get(route('register'))
-        ->assertOk()
-        ->assertSee('Crie sua conta')
-        ->assertSee('Confirme a senha')
-        ->assertSee('Criar conta');
-});
-
-test('logout button is translated', function () {
-    $this->actingAs(User::factory()->create())
-        ->get(route('dashboard'))
-        ->assertOk()
-        ->assertSee('Sair');
+test('the html document is in portuguese', function () {
+    $this->get(route('login'))->assertSee('<html lang="pt-BR"', false);
 });
 
 test('invalid credentials show a message in portuguese', function () {
