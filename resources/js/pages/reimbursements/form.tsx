@@ -105,7 +105,10 @@ function blankRow(): ExpenseRow {
 }
 
 function toRows(expenses: SavedExpense[]): ExpenseRow[] {
-    return expenses.map((expense) => ({ ...expense, key: `despesa-${expense.id}` }));
+    return expenses.map((expense) => ({
+        ...expense,
+        key: `despesa-${expense.id}`,
+    }));
 }
 
 /** "2026-03-05" → "05/03/2026" */
@@ -258,9 +261,11 @@ export default function ReimbursementForm({
 
     return (
         <AppLayout breadcrumbs={breadcrumbs}>
-            <Head title={draft ? 'Rascunho de solicitação' : 'Nova solicitação'} />
+            <Head
+                title={draft ? 'Rascunho de solicitação' : 'Nova solicitação'}
+            />
 
-            <div className="mx-auto flex w-full max-w-4xl flex-col gap-6 p-4 pb-32 md:p-6 md:pb-32">
+            <div className="mx-auto flex w-full max-w-4xl flex-col gap-6 p-4 pb-44 md:p-6 md:pb-32">
                 <div className="space-y-1">
                     <h1 className="text-2xl font-semibold tracking-tight">
                         {draft
@@ -302,31 +307,48 @@ export default function ReimbursementForm({
                                         id="requester_name"
                                         value={form.data.requester_name}
                                         onChange={(event) =>
-                                            form.setData('requester_name', event.target.value)
+                                            form.setData(
+                                                'requester_name',
+                                                event.target.value,
+                                            )
                                         }
                                         aria-invalid={!!errors.requester_name}
                                         autoComplete="name"
                                     />
                                 </Field>
-                                <Field label="CPF" htmlFor="cpf" error={errors.cpf}>
+                                <Field
+                                    label="CPF"
+                                    htmlFor="cpf"
+                                    error={errors.cpf}
+                                >
                                     <Input
                                         id="cpf"
                                         value={form.data.cpf}
                                         onChange={(event) =>
-                                            form.setData('cpf', maskCpf(event.target.value))
+                                            form.setData(
+                                                'cpf',
+                                                maskCpf(event.target.value),
+                                            )
                                         }
                                         aria-invalid={!!errors.cpf}
                                         inputMode="numeric"
                                         placeholder="000.000.000-00"
                                     />
                                 </Field>
-                                <Field label="E-mail" htmlFor="email" error={errors.email}>
+                                <Field
+                                    label="E-mail"
+                                    htmlFor="email"
+                                    error={errors.email}
+                                >
                                     <Input
                                         id="email"
                                         type="email"
                                         value={form.data.email}
                                         onChange={(event) =>
-                                            form.setData('email', event.target.value)
+                                            form.setData(
+                                                'email',
+                                                event.target.value,
+                                            )
                                         }
                                         aria-invalid={!!errors.email}
                                         autoComplete="email"
@@ -341,7 +363,10 @@ export default function ReimbursementForm({
                                         id="department"
                                         value={form.data.department}
                                         onChange={(event) =>
-                                            form.setData('department', event.target.value)
+                                            form.setData(
+                                                'department',
+                                                event.target.value,
+                                            )
                                         }
                                         aria-invalid={!!errors.department}
                                         placeholder="Ex.: Financeiro"
@@ -357,7 +382,10 @@ export default function ReimbursementForm({
                                         id="justification"
                                         value={form.data.justification}
                                         onChange={(event) =>
-                                            form.setData('justification', event.target.value)
+                                            form.setData(
+                                                'justification',
+                                                event.target.value,
+                                            )
                                         }
                                         aria-invalid={!!errors.justification}
                                         rows={4}
@@ -393,10 +421,12 @@ export default function ReimbursementForm({
                     >
                         <div className="flex flex-wrap items-end justify-between gap-2">
                             <div>
-                                <h2 className="text-lg font-semibold">Despesas</h2>
+                                <h2 className="text-lg font-semibold">
+                                    Despesas
+                                </h2>
                                 <p className="text-sm text-muted-foreground">
-                                    Adicione cada gasto com o número do comprovante
-                                    (nota fiscal ou recibo).
+                                    Adicione cada gasto com o número do
+                                    comprovante (nota fiscal ou recibo).
                                 </p>
                             </div>
                         </div>
@@ -445,24 +475,34 @@ export default function ReimbursementForm({
                                             <Select
                                                 value={row.category}
                                                 onValueChange={(value) =>
-                                                    updateRow(row.key, { category: value })
+                                                    updateRow(row.key, {
+                                                        category: value,
+                                                    })
                                                 }
                                             >
                                                 <SelectTrigger
                                                     className="w-full"
-                                                    aria-invalid={!!error('category')}
+                                                    aria-invalid={
+                                                        !!error('category')
+                                                    }
                                                 >
                                                     <SelectValue placeholder="Selecione" />
                                                 </SelectTrigger>
                                                 <SelectContent>
-                                                    {categories.map((category) => (
-                                                        <SelectItem
-                                                            key={category.value}
-                                                            value={category.value}
-                                                        >
-                                                            {category.label}
-                                                        </SelectItem>
-                                                    ))}
+                                                    {categories.map(
+                                                        (category) => (
+                                                            <SelectItem
+                                                                key={
+                                                                    category.value
+                                                                }
+                                                                value={
+                                                                    category.value
+                                                                }
+                                                            >
+                                                                {category.label}
+                                                            </SelectItem>
+                                                        ),
+                                                    )}
                                                 </SelectContent>
                                             </Select>
                                         </Field>
@@ -478,10 +518,13 @@ export default function ReimbursementForm({
                                                 value={row.spent_on}
                                                 onChange={(event) =>
                                                     updateRow(row.key, {
-                                                        spent_on: event.target.value,
+                                                        spent_on:
+                                                            event.target.value,
                                                     })
                                                 }
-                                                aria-invalid={!!error('spent_on')}
+                                                aria-invalid={
+                                                    !!error('spent_on')
+                                                }
                                                 className="dark:[color-scheme:dark]"
                                             />
                                         </Field>
@@ -500,10 +543,15 @@ export default function ReimbursementForm({
                                                     value={row.amount}
                                                     onChange={(event) =>
                                                         updateRow(row.key, {
-                                                            amount: maskMoney(event.target.value),
+                                                            amount: maskMoney(
+                                                                event.target
+                                                                    .value,
+                                                            ),
                                                         })
                                                     }
-                                                    aria-invalid={!!error('amount')}
+                                                    aria-invalid={
+                                                        !!error('amount')
+                                                    }
                                                     inputMode="numeric"
                                                     placeholder="0,00"
                                                     className="pl-9 text-right tabular-nums"
@@ -521,10 +569,13 @@ export default function ReimbursementForm({
                                                 value={row.description}
                                                 onChange={(event) =>
                                                     updateRow(row.key, {
-                                                        description: event.target.value,
+                                                        description:
+                                                            event.target.value,
                                                     })
                                                 }
-                                                aria-invalid={!!error('description')}
+                                                aria-invalid={
+                                                    !!error('description')
+                                                }
                                                 placeholder="Ex.: Táxi do aeroporto até o cliente"
                                             />
                                         </Field>
@@ -539,10 +590,13 @@ export default function ReimbursementForm({
                                                 value={row.receipt_number}
                                                 onChange={(event) =>
                                                     updateRow(row.key, {
-                                                        receipt_number: event.target.value,
+                                                        receipt_number:
+                                                            event.target.value,
                                                     })
                                                 }
-                                                aria-invalid={!!error('receipt_number')}
+                                                aria-invalid={
+                                                    !!error('receipt_number')
+                                                }
                                                 placeholder="Ex.: NF-12345"
                                             />
                                         </Field>
@@ -557,7 +611,8 @@ export default function ReimbursementForm({
                                                 value={row.notes}
                                                 onChange={(event) =>
                                                     updateRow(row.key, {
-                                                        notes: event.target.value,
+                                                        notes: event.target
+                                                            .value,
                                                     })
                                                 }
                                                 aria-invalid={!!error('notes')}
@@ -571,7 +626,10 @@ export default function ReimbursementForm({
                         <button
                             type="button"
                             onClick={() =>
-                                form.setData('expenses', [...form.data.expenses, blankRow()])
+                                form.setData('expenses', [
+                                    ...form.data.expenses,
+                                    blankRow(),
+                                ])
                             }
                             className="flex w-full items-center justify-center gap-2 rounded-xl border-2 border-dashed px-4 py-5 text-sm font-medium text-muted-foreground transition-colors hover:border-primary/50 hover:bg-primary/5 hover:text-primary"
                         >
@@ -580,7 +638,7 @@ export default function ReimbursementForm({
                         </button>
 
                         {/* Total ao vivo, sempre visível enquanto se preenche. */}
-                        <div className="fixed right-4 bottom-4 left-4 z-20 rounded-xl border bg-card/95 shadow-lg backdrop-blur md:left-auto md:min-w-[26rem]">
+                        <div className="fixed inset-x-0 bottom-0 z-20 rounded-t-2xl border-t bg-card/95 pb-[env(safe-area-inset-bottom)] shadow-[0_-8px_24px_-12px_rgb(0_0_0/0.25)] backdrop-blur md:inset-x-auto md:right-4 md:bottom-4 md:min-w-[26rem] md:rounded-xl md:border md:pb-0 md:shadow-lg">
                             <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3 px-4 py-3">
                                 <div>
                                     <p className="text-xs tracking-wide text-muted-foreground uppercase">
@@ -597,7 +655,7 @@ export default function ReimbursementForm({
                                         R$ {formatCents(totalCents)}
                                     </p>
                                 </div>
-                                <div className="flex gap-2">
+                                <div className="flex w-full gap-2 sm:w-auto [&>button]:flex-1 sm:[&>button]:flex-none">
                                     <Button
                                         type="button"
                                         variant="outline"
@@ -606,7 +664,10 @@ export default function ReimbursementForm({
                                         <ArrowLeft />
                                         Voltar
                                     </Button>
-                                    <Button type="submit" disabled={form.processing}>
+                                    <Button
+                                        type="submit"
+                                        disabled={form.processing}
+                                    >
                                         {form.processing && <Spinner />}
                                         Avançar
                                         <ArrowRight />
@@ -622,26 +683,41 @@ export default function ReimbursementForm({
                         <div className="flex items-start gap-3 rounded-xl border border-primary/30 bg-primary/5 px-4 py-3 text-sm">
                             <Info className="mt-0.5 size-4 shrink-0 text-primary" />
                             <p>
-                                Confira os dados antes de enviar. Depois do envio a
-                                solicitação <strong>não pode mais ser alterada</strong>{' '}
-                                e a análise acontece automaticamente, em segundo plano.
+                                Confira os dados antes de enviar. Depois do
+                                envio a solicitação{' '}
+                                <strong>não pode mais ser alterada</strong> e a
+                                análise acontece automaticamente, em segundo
+                                plano.
                             </p>
                         </div>
 
                         <Section
                             title="Solicitante"
                             action={
-                                <Button variant="ghost" size="sm" onClick={() => goTo(1)}>
+                                <Button
+                                    variant="ghost"
+                                    size="sm"
+                                    onClick={() => goTo(1)}
+                                >
                                     <Pencil />
                                     Editar
                                 </Button>
                             }
                         >
                             <dl className="grid gap-x-6 gap-y-4 sm:grid-cols-2">
-                                <Detail label="Nome" value={form.data.requester_name} />
+                                <Detail
+                                    label="Nome"
+                                    value={form.data.requester_name}
+                                />
                                 <Detail label="CPF" value={form.data.cpf} />
-                                <Detail label="E-mail" value={form.data.email} />
-                                <Detail label="Departamento" value={form.data.department} />
+                                <Detail
+                                    label="E-mail"
+                                    value={form.data.email}
+                                />
+                                <Detail
+                                    label="Departamento"
+                                    value={form.data.department}
+                                />
                                 <Detail
                                     label="Justificativa"
                                     value={form.data.justification}
@@ -653,7 +729,11 @@ export default function ReimbursementForm({
                         <Section
                             title={`Despesas (${form.data.expenses.length})`}
                             action={
-                                <Button variant="ghost" size="sm" onClick={() => goTo(2)}>
+                                <Button
+                                    variant="ghost"
+                                    size="sm"
+                                    onClick={() => goTo(2)}
+                                >
                                     <Pencil />
                                     Editar
                                 </Button>
@@ -668,11 +748,13 @@ export default function ReimbursementForm({
                                     >
                                         <Receipt className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
                                         <div className="min-w-0 flex-1">
-                                            <p className="font-medium">{row.description}</p>
+                                            <p className="font-medium">
+                                                {row.description}
+                                            </p>
                                             <p className="text-sm text-muted-foreground">
                                                 {categoryLabel(row.category)} ·{' '}
-                                                {formatDate(row.spent_on)} · comprovante{' '}
-                                                {row.receipt_number}
+                                                {formatDate(row.spent_on)} ·
+                                                comprovante {row.receipt_number}
                                             </p>
                                             {row.notes && (
                                                 <p className="mt-1 text-sm text-muted-foreground italic">
@@ -687,7 +769,9 @@ export default function ReimbursementForm({
                                 ))}
                             </ul>
                             <div className="flex items-center justify-between border-t bg-muted/40 px-5 py-4">
-                                <span className="font-medium">Total solicitado</span>
+                                <span className="font-medium">
+                                    Total solicitado
+                                </span>
                                 <span
                                     className="text-xl font-semibold tabular-nums"
                                     data-test="review-total"
@@ -708,9 +792,11 @@ export default function ReimbursementForm({
                                 <ArrowLeft />
                                 Voltar
                             </Button>
-                            <div className="flex flex-wrap gap-2">
+                            <div className="flex flex-col-reverse gap-2 sm:flex-row">
                                 <Button variant="ghost" asChild>
-                                    <Link href={dashboard()}>Continuar depois</Link>
+                                    <Link href={dashboard()}>
+                                        Continuar depois
+                                    </Link>
                                 </Button>
                                 <Button onClick={() => setConfirmOpen(true)}>
                                     <Send />
@@ -719,23 +805,31 @@ export default function ReimbursementForm({
                             </div>
                         </Actions>
 
-                        <Dialog open={confirmOpen} onOpenChange={setConfirmOpen}>
+                        <Dialog
+                            open={confirmOpen}
+                            onOpenChange={setConfirmOpen}
+                        >
                             <DialogContent>
                                 <DialogHeader>
-                                    <DialogTitle>Enviar solicitação?</DialogTitle>
+                                    <DialogTitle>
+                                        Enviar solicitação?
+                                    </DialogTitle>
                                     <DialogDescription>
                                         {form.data.expenses.length}{' '}
                                         {form.data.expenses.length === 1
                                             ? 'despesa'
                                             : 'despesas'}{' '}
-                                        no total de R$ {formatCents(totalCents)}.
-                                        Depois de enviada, a solicitação não pode
-                                        mais ser alterada.
+                                        no total de R$ {formatCents(totalCents)}
+                                        . Depois de enviada, a solicitação não
+                                        pode mais ser alterada.
                                     </DialogDescription>
                                 </DialogHeader>
                                 <DialogFooter>
                                     <DialogClose asChild>
-                                        <Button variant="outline" disabled={submitForm.processing}>
+                                        <Button
+                                            variant="outline"
+                                            disabled={submitForm.processing}
+                                        >
                                             Revisar de novo
                                         </Button>
                                     </DialogClose>
@@ -744,7 +838,11 @@ export default function ReimbursementForm({
                                         disabled={submitForm.processing}
                                         data-test="confirm-submit"
                                     >
-                                        {submitForm.processing ? <Spinner /> : <Send />}
+                                        {submitForm.processing ? (
+                                            <Spinner />
+                                        ) : (
+                                            <Send />
+                                        )}
                                         Enviar agora
                                     </Button>
                                 </DialogFooter>
@@ -764,8 +862,67 @@ function Stepper({
     current: Step;
     onSelect: (step: Step) => void;
 }) {
+    const active = STEPS[current - 1];
+
     return (
-        <ol className="grid grid-cols-3 gap-2" aria-label="Etapas">
+        <>
+            {/* Celular: nome da etapa atual e uma barra de progresso em 3 partes. */}
+            <div className="rounded-xl border bg-card p-4 shadow-xs sm:hidden">
+                <div className="flex items-baseline justify-between gap-3">
+                    <p className="font-semibold">
+                        {active.number}. {active.title}
+                    </p>
+                    <p className="text-xs text-muted-foreground">
+                        Etapa {current} de {STEPS.length}
+                    </p>
+                </div>
+                <p className="text-sm text-muted-foreground">
+                    {active.description}
+                </p>
+                <div className="mt-3 grid grid-cols-3 gap-1.5">
+                    {STEPS.map((item) => {
+                        const done = item.number < current;
+
+                        return (
+                            <button
+                                key={item.number}
+                                type="button"
+                                onClick={() => onSelect(item.number)}
+                                disabled={!done}
+                                aria-label={`Etapa ${item.number}: ${item.title}`}
+                                aria-current={
+                                    item.number === current ? 'step' : undefined
+                                }
+                                className="py-1.5 disabled:cursor-default"
+                            >
+                                <span
+                                    className={cn(
+                                        'block h-1.5 rounded-full transition-colors',
+                                        done && 'bg-emerald-500',
+                                        item.number === current && 'bg-primary',
+                                        item.number > current && 'bg-muted',
+                                    )}
+                                />
+                            </button>
+                        );
+                    })}
+                </div>
+            </div>
+
+            <StepperCards current={current} onSelect={onSelect} />
+        </>
+    );
+}
+
+function StepperCards({
+    current,
+    onSelect,
+}: {
+    current: Step;
+    onSelect: (step: Step) => void;
+}) {
+    return (
+        <ol className="hidden grid-cols-3 gap-2 sm:grid" aria-label="Etapas">
             {STEPS.map((item) => {
                 const done = item.number < current;
                 const active = item.number === current;
@@ -779,7 +936,8 @@ function Stepper({
                             aria-current={active ? 'step' : undefined}
                             className={cn(
                                 'flex w-full items-center gap-3 rounded-xl border p-3 text-left transition-colors',
-                                active && 'border-primary bg-primary/5 ring-1 ring-primary',
+                                active &&
+                                    'border-primary bg-primary/5 ring-1 ring-primary',
                                 done && 'cursor-pointer hover:bg-muted/60',
                                 !active && !done && 'opacity-60',
                             )}
@@ -787,12 +945,19 @@ function Stepper({
                             <span
                                 className={cn(
                                     'flex size-8 shrink-0 items-center justify-center rounded-full text-sm font-semibold',
-                                    active && 'bg-primary text-primary-foreground',
+                                    active &&
+                                        'bg-primary text-primary-foreground',
                                     done && 'bg-emerald-500 text-white',
-                                    !active && !done && 'bg-muted text-muted-foreground',
+                                    !active &&
+                                        !done &&
+                                        'bg-muted text-muted-foreground',
                                 )}
                             >
-                                {done ? <Check className="size-4" /> : item.number}
+                                {done ? (
+                                    <Check className="size-4" />
+                                ) : (
+                                    item.number
+                                )}
                             </span>
                             <span className="min-w-0">
                                 <span className="block truncate text-sm font-medium">
@@ -829,7 +994,9 @@ function Section({
                 <div>
                     <h2 className="font-semibold">{title}</h2>
                     {description && (
-                        <p className="text-sm text-muted-foreground">{description}</p>
+                        <p className="text-sm text-muted-foreground">
+                            {description}
+                        </p>
                     )}
                 </div>
                 {action}
@@ -882,7 +1049,7 @@ function Detail({
 
 function Actions({ children }: { children: ReactNode }) {
     return (
-        <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-col-reverse gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:gap-3 max-sm:[&_a]:w-full max-sm:[&_button]:w-full">
             {children}
         </div>
     );
