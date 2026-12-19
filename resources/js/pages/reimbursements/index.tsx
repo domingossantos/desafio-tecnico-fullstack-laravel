@@ -103,11 +103,11 @@ export default function ReimbursementIndex({
                             Minhas solicitações
                         </h1>
                         <p className="text-muted-foreground">
-                            Acompanhe a situação e o resultado dos seus
-                            pedidos de reembolso.
+                            Acompanhe a situação e o resultado dos seus pedidos
+                            de reembolso.
                         </p>
                     </div>
-                    <Button asChild>
+                    <Button asChild className="w-full sm:w-auto">
                         <Link href={create()}>
                             <FilePlus2 />
                             Nova solicitação
@@ -117,7 +117,7 @@ export default function ReimbursementIndex({
 
                 <div className="space-y-4 rounded-xl border bg-card p-4 shadow-xs">
                     <div
-                        className="flex flex-wrap gap-2"
+                        className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 [scrollbar-width:none] sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0 sm:pb-0 [&::-webkit-scrollbar]:hidden"
                         role="group"
                         aria-label="Filtrar por situação"
                     >
@@ -136,7 +136,7 @@ export default function ReimbursementIndex({
                                             })
                                         }
                                         className={cn(
-                                            'rounded-full border px-3.5 py-1.5 text-sm font-medium transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
+                                            'shrink-0 rounded-full border px-3.5 py-1.5 text-sm font-medium whitespace-nowrap transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
                                             active
                                                 ? 'border-primary bg-primary text-primary-foreground'
                                                 : 'bg-background text-muted-foreground hover:border-primary/40 hover:text-foreground',
@@ -149,9 +149,9 @@ export default function ReimbursementIndex({
                         )}
                     </div>
 
-                    <div className="flex flex-wrap items-end gap-3">
+                    <div className="grid grid-cols-2 items-end gap-3 sm:flex sm:flex-wrap">
                         <CalendarRange className="mb-2.5 hidden size-5 text-muted-foreground sm:block" />
-                        <div className="grid gap-1.5">
+                        <div className="grid min-w-0 gap-1.5">
                             <Label htmlFor="filter-from">Criadas de</Label>
                             <Input
                                 id="filter-from"
@@ -161,11 +161,11 @@ export default function ReimbursementIndex({
                                 onChange={(event) =>
                                     applyFilters({ de: event.target.value })
                                 }
-                                className="w-44 dark:[color-scheme:dark]"
+                                className="w-full min-w-0 sm:w-44 dark:[color-scheme:dark]"
                             />
                         </div>
-                        <div className="grid gap-1.5">
-                            <Label htmlFor="filter-to">até</Label>
+                        <div className="grid min-w-0 gap-1.5">
+                            <Label htmlFor="filter-to">Até</Label>
                             <Input
                                 id="filter-to"
                                 type="date"
@@ -174,12 +174,13 @@ export default function ReimbursementIndex({
                                 onChange={(event) =>
                                     applyFilters({ ate: event.target.value })
                                 }
-                                className="w-44 dark:[color-scheme:dark]"
+                                className="w-full min-w-0 sm:w-44 dark:[color-scheme:dark]"
                             />
                         </div>
                         {hasFilters && (
                             <Button
                                 variant="ghost"
+                                className="col-span-2 sm:col-span-1"
                                 onClick={() =>
                                     applyFilters({
                                         status: '',
@@ -193,7 +194,7 @@ export default function ReimbursementIndex({
                             </Button>
                         )}
                         {shouldPoll && (
-                            <span className="ml-auto flex items-center gap-2 text-sm text-muted-foreground">
+                            <span className="col-span-2 flex items-center gap-2 text-sm text-muted-foreground sm:ml-auto">
                                 <RefreshCw className="size-4 animate-spin [animation-duration:3s]" />
                                 Atualizando automaticamente
                             </span>
@@ -297,10 +298,10 @@ export default function ReimbursementIndex({
                                                 size="sm"
                                                 asChild
                                             >
-                                                <a href={request.showUrl}>
+                                                <Link href={request.showUrl}>
                                                     Ver detalhes
                                                     <ChevronRight />
-                                                </a>
+                                                </Link>
                                             </Button>
                                         </td>
                                     </tr>
@@ -312,7 +313,7 @@ export default function ReimbursementIndex({
                         <ul className="divide-y md:hidden">
                             {requests.data.map((request) => (
                                 <li key={request.id}>
-                                    <a
+                                    <Link
                                         href={request.showUrl}
                                         className="flex flex-col gap-2 p-4 transition-colors hover:bg-muted/40"
                                     >
@@ -341,7 +342,7 @@ export default function ReimbursementIndex({
                                                 </span>
                                             )}
                                         </div>
-                                    </a>
+                                    </Link>
                                 </li>
                             ))}
                         </ul>
