@@ -7,8 +7,7 @@ import { defineConfig } from 'vite';
 export default defineConfig({
     plugins: [
         laravel({
-            // app.tsx: telas em React (Inertia). livewire.css: telas de reembolso ainda em Livewire.
-            input: ['resources/css/app.css', 'resources/js/app.tsx', 'resources/css/livewire.css'],
+            input: ['resources/css/app.css', 'resources/js/app.tsx'],
             refresh: true,
         }),
         react({

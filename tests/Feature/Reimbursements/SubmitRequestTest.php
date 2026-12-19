@@ -107,14 +107,16 @@ test('the review step submits the request and opens its details', function () {
     Queue::assertPushed(ProcessReimbursementRequest::class, 1);
 });
 
-test('submitting from the react screen opens the details page with a full visit', function () {
+test('after submitting, the details page shows the protocol', function () {
     $draft = ReimbursementRequest::factory()->withExpenses(1)->create();
 
-    // A tela de detalhes ainda não é Inertia: o servidor pede uma navegação completa (409).
     $this->actingAs($draft->user)
-        ->post(route('reimbursements.submit', $draft), [], ['X-Inertia' => 'true'])
-        ->assertStatus(409)
-        ->assertHeader('X-Inertia-Location', route('reimbursements.show', $draft));
+        ->followingRedirects()
+        ->post(route('reimbursements.submit', $draft))
+        ->assertInertia(fn (Assert $page) => $page
+            ->component('reimbursements/show')
+            ->where('request.status', 'pending')
+            ->where('flash.status', "Solicitação enviada. Protocolo {$draft->fresh()->protocol}."));
 });
 
 test('a request submitted in another tab cannot be submitted again from the form', function () {

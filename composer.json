@@ -1,8 +1,8 @@
 {
     "$schema": "https://getcomposer.org/schema.json",
-    "name": "laravel/livewire-starter-kit",
+    "name": "desafio/sistema-de-reembolsos",
     "type": "project",
-    "description": "The official Laravel starter kit for Livewire.",
+    "description": "Sistema de solicitações de reembolso (Laravel 12, Inertia e React).",
     "keywords": [
         "laravel",
         "framework"
@@ -15,10 +15,7 @@
         "laravel/framework": "^12.0",
         "laravel/horizon": "^5.52",
         "laravel/tinker": "^2.10.1",
-        "laravel/wayfinder": "^0.1.9",
-        "livewire/blaze": "^1.0",
-        "livewire/flux": "^2.9.0",
-        "livewire/livewire": "^4.0"
+        "laravel/wayfinder": "^0.1.9"
     },
     "require-dev": {
         "fakerphp/faker": "^1.23",
