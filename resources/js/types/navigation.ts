@@ -11,9 +11,4 @@ export type NavItem = {
     href: NonNullable<InertiaLinkProps['href']>;
     icon?: LucideIcon | null;
     isActive?: boolean;
-    /**
-     * Tela fora do Inertia (as de reembolso ainda em Livewire): abre com um
-     * link comum, recarregando a página.
-     */
-    fullPageLoad?: boolean;
 };
