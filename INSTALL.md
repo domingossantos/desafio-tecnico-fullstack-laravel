@@ -103,7 +103,9 @@ banco `laravel`, usuário `sail`, senha `password`.
 
 ## 4. Frontend e backend
 
-O backend (PHP) já está rodando desde o `sail up`. Falta compilar os assets do frontend:
+O backend (PHP) já está rodando desde o `sail up`. Falta compilar o frontend (React + TypeScript). O
+build também gera, com o Wayfinder, as funções TypeScript das rotas do Laravel; por isso ele roda com os
+containers no ar:
 
 ```bash
 ./vendor/bin/sail npm install
@@ -155,12 +157,16 @@ solicitação e veja que ela fica em "Aguardando processamento". Ao iniciar o wo
 ```bash
 ./vendor/bin/sail artisan test          # suíte completa (Pest), no banco PostgreSQL "testing"
 ./vendor/bin/sail artisan test --filter=ExpenseAnalyzer   # só um grupo
-./vendor/bin/sail bin pint --test       # padrão de código
+./vendor/bin/sail bin pint --test       # padrão de código (PHP)
+./vendor/bin/sail npm run types:check   # tipos do frontend (rode depois de um build)
 ```
 
 Os testes usam o PostgreSQL de verdade (CHECK constraints, `jsonb` e `lockForUpdate` dependem dele) e a
-fila `sync` ou `Queue::fake()`. O workflow do GitHub Actions (`.github/workflows/tests.yml`) roda o Pint e
-a suíte completa com PHP 8.4 e PostgreSQL 18 a cada push e pull request.
+fila `sync` ou `Queue::fake()`. As telas são testadas pelo lado do servidor: `assertInertia` confere qual
+tela React é aberta e os dados que ela recebe (totais, motivos de reprovação, permissões, polling).
+
+O workflow do GitHub Actions (`.github/workflows/tests.yml`) roda, a cada push e pull request, o build do
+frontend, a checagem de tipos (`tsc`), o Pint e a suíte completa com PHP 8.4 e PostgreSQL 18.
 
 Onde estão os cenários pedidos no enunciado:
 
@@ -175,6 +181,7 @@ Onde estão os cenários pedidos no enunciado:
 | Prevenção de processamento duplicado | `SubmitRequestTest.php`, `ProcessReimbursementRequestTest.php`, `RetryRequestTest.php` |
 | Restrições de acesso entre usuários | `ReimbursementRequestPolicyTest.php`, `ReimbursementListTest.php`, `ReimbursementShowTest.php`, `ReimbursementFormTest.php` |
 | Falha técnica e reprocessamento | `ProcessReimbursementRequestTest.php`, `RetryRequestTest.php`, `ReimbursementShowTest.php` |
+| Listagem com filtros, paginação e atualização automática | `ReimbursementListTest.php` |
 
 ## 7. Reproduzir uma falha técnica
 
@@ -298,7 +305,13 @@ rascunhos para retomar. Depois do envio, a Policy bloqueia qualquer edição.
 
 **Autorização sempre por Policy** (`ReimbursementRequestPolicy`): ver, editar, enviar e reprocessar só
 o dono, e cada ação só na situação certa. As consultas partem sempre de
-`auth()->user()->reimbursementRequests()`.
+`$request->user()->reimbursementRequests()`. Todas as rotas do sistema ficam atrás do middleware `auth`.
+
+**Isolamento por usuário na aplicação, sem RLS.** A aplicação usa um único usuário de banco, então o
+isolamento fica no Laravel (middleware, consultas a partir do usuário e Policy), com testes para cada
+caso. O Row Level Security do PostgreSQL seria uma segunda barreira útil em sistemas multi-inquilino ou com
+outros sistemas acessando o mesmo banco; aqui exigiria informar o usuário ao banco a cada requisição e
+abrir uma exceção para o worker, sem ganho real para o escopo.
 
 **Consultas sem N+1.** Os totais e as quantidades ficam gravados na solicitação, então a listagem não
 precisa somar despesas. O índice `(user_id, status, created_at)` atende a listagem com os filtros de
@@ -313,6 +326,11 @@ Redis: funciona igual com `QUEUE_CONNECTION=database`.
 
 **Protocolo `REE-AAAA-000123`**, gerado no envio a partir do id. É único sem precisar de sequência
 extra.
+
+**Interface.** Todas as telas estão em português e funcionam no celular: menu em gaveta (botão de
+menu), filtros que rolam para o lado, wizard com barra de progresso e total fixo no rodapé. Os erros 403,
+404, 419, 500 e 503 abrem uma página no mesmo visual do sistema (`resources/js/pages/error.tsx`); em modo
+debug, os erros 5xx continuam mostrando o detalhe técnico do Laravel.
 
 ## 11. Modelo de dados (diagrama ER)
 

@@ -31,7 +31,7 @@ clica em "Enviar", recebe a resposta na hora, e o trabalho pesado acontece depoi
 
 ## 2. As peças
 
-O sistema tem quatro camadas. Cada uma só conversa com a de baixo.
+O sistema tem cinco camadas. Cada uma só conversa com a de baixo.
 
 ```mermaid
 flowchart TD
@@ -283,9 +283,10 @@ metade, e a próxima tentativa começa limpa.
 
 **O problema:** o usuário troca o número na URL (`/solicitacoes/7` → `/solicitacoes/8`).
 
-**A solução:** a **Policy** responde "não" e o usuário recebe erro 403. Além disso, as listagens
-sempre começam de `auth()->user()->reimbursementRequests()`, então só trazem as solicitações do próprio
-usuário.
+**A solução:** a **Policy** responde "não" e o usuário vê a página "Acesso negado" (erro 403). Além
+disso, as listagens sempre começam de `$request->user()->reimbursementRequests()`, então só trazem as
+solicitações do próprio usuário. E quem não está logado nem chega às telas: o middleware `auth` manda
+para o login.
 
 ### 🛡️ Alterar depois de enviar
 
@@ -342,7 +343,13 @@ camada de acesso ao banco.
 | Tipo | Onde | O que testa |
 | --- | --- | --- |
 | **Unitário** | `tests/Unit/` | Peças isoladas, sem banco: `ExpenseAnalyzer`, `MoneyCast`, `Cpf` |
-| **Feature** | `tests/Feature/` | O sistema de verdade, com banco: telas, Actions, job, Policy, seeders |
+| **Feature** | `tests/Feature/` | O sistema de verdade, com banco: rotas, Actions, job, Policy, seeders |
+
+As telas React são testadas **pelo lado do servidor**: o `assertInertia` confere qual tela é aberta e
+exatamente quais dados ela recebe (totais, motivos de reprovação, se o botão Reprocessar aparece, se a
+tela deve se atualizar sozinha). O que acontece só no navegador (máscaras, total ao vivo) foi conferido
+manualmente, e o TypeScript (`npm run types:check`) garante que as telas usam os dados com os tipos
+certos.
 
 Exemplos do que é verificado:
 
@@ -354,11 +361,23 @@ Exemplos do que é verificado:
 
 ```bash
 ./vendor/bin/sail artisan test
+./vendor/bin/sail npm run types:check
 ```
 
 ---
 
 ## 8. Perguntas frequentes
+
+**Por que React com Inertia, e não uma API REST?**
+O React deixa a interface mais moderna e fluida (máscaras, total ao vivo, atualização sem recarregar a
+página). O Inertia liga o React ao Laravel sem uma API separada: o controller devolve a tela e os dados,
+e validação, autorização e regras continuam no servidor. Com isso não há duas aplicações para manter.
+
+**Por que não usar o RLS (Row Level Security) do PostgreSQL?**
+A aplicação usa um único usuário de banco, e o isolamento entre usuários já é feito em três camadas
+(middleware `auth`, consultas a partir do usuário logado e Policy), com testes. O RLS seria uma segunda
+barreira, útil quando vários sistemas acessam o mesmo banco. Aqui exigiria informar ao banco quem está
+logado a cada requisição e abrir uma exceção para o worker, sem ganho real para o escopo.
 
 **Se o worker estiver desligado, o sistema para?**
 Não. O usuário continua preenchendo e enviando. As solicitações ficam em "Aguardando processamento" na

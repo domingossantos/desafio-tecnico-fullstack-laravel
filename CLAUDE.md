@@ -29,9 +29,15 @@ app/
 ├─ Casts/          MoneyCast (centavos <-> "1.234,56")
 ├─ Actions/        SaveDraft, SubmitRequest, ProcessRequest, RetryRequest
 ├─ Domain/         ExpenseAnalyzer (regras do RF04, sem acesso a banco)
+├─ Http/           Controllers (Inertia) e Form Requests
 ├─ Jobs/           ProcessReimbursementRequest
 ├─ Policies/       ReimbursementRequestPolicy
 └─ Rules/          Cpf
+
+resources/js/
+├─ pages/          telas React: auth, settings, dashboard, reimbursements (form, index, show) e error
+├─ components/     componentes do sistema e do shadcn/ui (ui/)
+└─ lib/masks.ts    máscaras de CPF e dinheiro (só texto e inteiros, sem float)
 ```
 
 ## Modelo de dados
