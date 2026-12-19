@@ -1,6 +1,6 @@
 # Instalação e execução
 
-Sistema de Solicitação e Processamento de Reembolsos — Laravel 12 + Livewire 4.
+Sistema de Solicitação e Processamento de Reembolsos — Laravel 12 + Inertia + React.
 
 O caminho recomendado usa **Docker (Laravel Sail)**: sobe a aplicação, o PostgreSQL, o Redis e o worker
 (Horizon) com um comando, sem instalar PHP, Composer ou Node na máquina. Há também um roteiro
@@ -37,7 +37,8 @@ Versões usadas dentro dos containers (não precisam estar instaladas na máquin
 | --- | --- |
 | PHP | 8.4 |
 | Laravel | 12.x |
-| Livewire / Flux UI | 4.x / 2.x (starter kit oficial do Livewire) |
+| Inertia / React / TypeScript | 2.x / 19 / 5.x (starter kit oficial de React) |
+| Tailwind CSS / shadcn/ui | 4.x |
 | PostgreSQL | 18 |
 | Redis | 7+ (`redis:alpine`) |
 | Laravel Horizon | 5.x |
@@ -246,15 +247,20 @@ Também é possível criar uma conta nova pela tela de cadastro.
 
 > Para uma explicação passo a passo, com diagramas e exemplos, veja o [ARQUITETURA.md](ARQUITETURA.md).
 
-**Stack: Laravel 12 + Livewire 4 + Flux UI (starter kit oficial).** O starter kit entrega autenticação
-completa e testada (cadastro, login, logout, recuperação de senha via Fortify), além do layout. Com
-Livewire, a interface e as regras ficam em PHP, sem uma API separada, o que é suficiente para o escopo e
-mantém o projeto simples. O Alpine.js é usado só no que é puramente de cliente (o total das despesas
-atualizado enquanto se digita).
+**Stack: Laravel 12 + Inertia 2 + React 19 + TypeScript (starter kit oficial de React).** O starter kit
+entrega autenticação completa e testada (cadastro, login, logout, recuperação de senha via Fortify), além
+do layout com shadcn/ui. Com o Inertia, as telas são componentes React, mas as rotas, a validação, a
+autorização e as regras continuam no Laravel: os controllers devolvem as páginas com os dados já prontos,
+**sem uma API REST separada**. O Wayfinder gera funções TypeScript tipadas para as rotas do Laravel, então
+um endereço errado vira erro de compilação. O que é puramente de cliente (máscaras de CPF e valor, total
+das despesas atualizado enquanto se digita) fica no React.
 
-**Camadas: Livewire → Actions → Models, com as regras em `app/Domain`.**
+**Camadas: React (telas) → Controllers + Form Requests → Actions → Models, com as regras em `app/Domain`.**
 
-- Os componentes Livewire (`resources/views/pages/reimbursements`) cuidam da tela e da validação.
+- As telas (`resources/js/pages/reimbursements`: `form.tsx`, `index.tsx`, `show.tsx`) só exibem e coletam
+  dados.
+- O `ReimbursementRequestController` e os Form Requests (`app/Http/Requests/Reimbursements`) validam no
+  servidor e checam a Policy antes de chamar as Actions.
 - As Actions (`app/Actions`) são os casos de uso: `SaveDraft`, `SubmitRequest`, `ProcessRequest` e
   `RetryRequest`.
 - O `ExpenseAnalyzer` (`app/Domain`) aplica as regras do RF04 **sem acessar o banco**. Por isso pode ser
@@ -298,8 +304,9 @@ o dono, e cada ação só na situação certa. As consultas partem sempre de
 precisa somar despesas. O índice `(user_id, status, created_at)` atende a listagem com os filtros de
 situação e período.
 
-**Acompanhamento em tempo real com `wire:poll`**, ativo só enquanto há solicitação aguardando ou
-processando na tela. Quando o processamento termina, o polling para.
+**Acompanhamento em tempo real com o polling do Inertia (`usePoll`)**, ativo só enquanto há solicitação
+aguardando ou processando na tela: a cada 3 s nos detalhes e 5 s na listagem. O servidor diz quando parar
+(`shouldPoll`) e o polling para assim que o processamento termina.
 
 **Redis + Horizon** para a fila, com o painel do Horizon como observabilidade. O código não depende do
 Redis: funciona igual com `QUEUE_CONNECTION=database`.
@@ -379,7 +386,7 @@ Fluxo do processamento:
 ```mermaid
 sequenceDiagram
     actor U as Usuário
-    participant W as Wizard (Livewire)
+    participant W as Tela (React + Inertia)
     participant DB as PostgreSQL
     participant Q as Redis (fila)
     participant H as Horizon (worker)
@@ -391,16 +398,17 @@ sequenceDiagram
     H->>Q: pega o job
     H->>DB: status = processing + registra a tentativa
     H->>DB: BEGIN, lockForUpdate, ExpenseAnalyzer, grava resultados e totais, COMMIT
-    U->>W: wire:poll a cada 3 s
+    U->>W: usePoll a cada 3 s
     W-->>U: Processada (resultado, totais e motivos)
 ```
 
 ## 12. Limitações conhecidas
 
 - **Windows:** o Sail precisa do WSL2. Fora dele, use o [roteiro sem Docker](#8-execução-sem-docker).
-- **Textos do starter kit:** login, cadastro, logout e todas as telas do sistema estão em português. Já as
-  telas herdadas do kit que não fazem parte do desafio (configurações de perfil, aparência, autenticação
-  em dois fatores, recuperação de senha e verificação de e-mail) continuam em inglês.
+- **Sem testes automatizados de JavaScript:** os testes (Pest) cobrem o servidor, incluindo os dados que
+  cada tela React recebe (`assertInertia`). O comportamento só de navegador (máscaras, total ao vivo,
+  voltar de etapa sem perder o que foi digitado) foi verificado manualmente; o `tsc` no CI garante os
+  tipos.
 - **Exclusão de conta removida:** a FK `user_id` usa `RESTRICT`, porque solicitações de reembolso são
   histórico financeiro. Por isso a opção "Excluir conta" do starter kit foi retirada.
 - **Categorias de despesa fixas:** Alimentação, Transporte, Hospedagem, Combustível, Material de escritório

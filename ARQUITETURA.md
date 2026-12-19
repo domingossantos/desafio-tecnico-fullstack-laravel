@@ -17,7 +17,7 @@ Para instalar e rodar, veja o [INSTALL.md](INSTALL.md).
 | No restaurante | No sistema |
 | --- | --- |
 | O **cliente** faz o pedido | O **usuário** preenche a solicitação de reembolso |
-| O **garçom** anota e confere se o pedido faz sentido | As **telas Livewire** validam os dados |
+| O **garçom** anota e confere se o pedido faz sentido | As **telas React** coletam e o **Laravel** valida os dados |
 | A **comanda** fica salva enquanto o cliente decide | O **rascunho** fica salvo no banco |
 | O pedido vai para o **trilho da cozinha** | A solicitação vai para a **fila (Redis)** |
 | O **cozinheiro** prepara, no tempo dele | O **worker (Horizon)** analisa as despesas em segundo plano |
@@ -35,26 +35,31 @@ O sistema tem quatro camadas. Cada uma só conversa com a de baixo.
 
 ```mermaid
 flowchart TD
-    A["🖥️ Telas (Livewire)<br/>mostram e validam"] --> B["⚙️ Actions<br/>executam um caso de uso"]
+    T["🖥️ Telas (React)<br/>mostram e coletam"] --> A["🚦 Controllers + Form Requests<br/>validam e autorizam"]
+    A --> B["⚙️ Actions<br/>executam um caso de uso"]
     B --> C["🧠 Domínio (ExpenseAnalyzer)<br/>regras de negócio puras"]
     B --> D["🗄️ Models (Eloquent)<br/>leem e gravam no banco"]
     E["📬 Job na fila"] --> B
     P["🔒 Policy<br/>quem pode o quê"] -.protege.-> A
 ```
 
-### 🖥️ Telas — `resources/views/pages/reimbursements/`
+### 🖥️ Telas — `resources/js/pages/reimbursements/`
 
-São componentes **Livewire**: HTML e PHP no mesmo arquivo. O navegador conversa com o servidor sem
-precisar de uma API separada.
+São componentes **React** (TypeScript), ligados ao Laravel pelo **Inertia**: o controller devolve o nome da
+tela e os dados prontos, e o React só desenha. Não existe uma API REST separada.
 
 | Arquivo | Tela |
 | --- | --- |
-| `form.blade.php` | O wizard de 3 etapas (Solicitante → Despesas → Revisão) |
-| `index.blade.php` | A listagem com filtros e paginação |
-| `show.blade.php` | Os detalhes: resultado, motivos de reprovação, tentativas, botão Reprocessar |
+| `form.tsx` | O wizard de 3 etapas (Solicitante → Despesas → Revisão) |
+| `index.tsx` | A listagem com filtros e paginação |
+| `show.tsx` | Os detalhes: resultado, motivos de reprovação, tentativas, botão Reprocessar |
 
-A tela **não guarda regra de negócio**. Ela valida o formato dos dados ("o CPF é válido?", "o valor é um
-número positivo?") e chama uma Action.
+### 🚦 Controllers e Form Requests — `app/Http/`
+
+O `ReimbursementRequestController` recebe cada pedido da tela. Os **Form Requests** validam o formato
+dos dados ("o CPF é válido?", "o valor é um número positivo?") e a **Policy** confere se o usuário pode
+fazer aquilo. Só então o controller chama uma Action. Nem a tela nem o controller guardam regra de
+negócio.
 
 ### ⚙️ Actions — `app/Actions/`
 
@@ -181,12 +186,12 @@ Em outro processo, o **Horizon** (o worker) tira o job da fila e chama a Action 
 **④ A tela se atualiza sozinha**
 
 Enquanto a solicitação está Aguardando ou Processando, a tela de detalhes pergunta ao servidor a cada
-3 segundos "e aí, mudou?" (`wire:poll`). Quando chega em Processada ou Falha, ela para de perguntar.
+3 segundos "e aí, mudou?" (`usePoll` do Inertia). Quando chega em Processada ou Falha, ela para de perguntar.
 
 ```mermaid
 sequenceDiagram
     actor U as Usuário
-    participant T as Tela (Livewire)
+    participant T as Tela (React)
     participant DB as Banco (PostgreSQL)
     participant F as Fila (Redis)
     participant W as Worker (Horizon)
@@ -318,7 +323,8 @@ negativo seja gravado, mesmo que um bug escape da validação.
 | Escolha | Motivo |
 | --- | --- |
 | **Laravel 12** | Pedido no desafio. Traz fila, transações, validação e autorização prontas |
-| **Livewire + Flux UI** | A tela é escrita em PHP, sem API separada nem framework JavaScript. Menos código para o tamanho do projeto |
+| **Inertia + React + TypeScript** | Telas modernas em React, mas com rotas, validação e regras no Laravel, sem API REST separada. O TypeScript e o Wayfinder pegam erros de dados e de rotas antes de rodar |
+| **shadcn/ui + Tailwind** | Componentes acessíveis e bonitos que ficam no próprio projeto, fáceis de ajustar |
 | **Starter kit oficial** | Login, cadastro e recuperação de senha prontos e testados. O foco fica no reembolso |
 | **PostgreSQL** | Transações e travas confiáveis, regras `CHECK` e coluna `jsonb` para os motivos |
 | **Redis + Horizon** | Fila rápida e um painel (`/horizon`) para ver jobs pendentes, concluídos e com falha |

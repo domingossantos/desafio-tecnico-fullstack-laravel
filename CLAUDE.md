@@ -6,7 +6,6 @@ O enunciado completo está no `README.md` (não altere esse arquivo). Este arqui
 
 - PHP 8.4, Laravel 12
 - React 19 + TypeScript + Inertia 2 + shadcn/ui (starter kit oficial de React do Laravel 12), Wayfinder para rotas tipadas
-  - Migração em andamento na branch `feature/frontend-react`: as telas de reembolso (wizard, listagem, detalhes) ainda são Livewire 4 + Flux até as etapas R2/R3; os links entre as duas stacks recarregam a página.
 - PostgreSQL
 - Filas: Redis + Laravel Horizon (o código deve funcionar igual com `QUEUE_CONNECTION=database`)
 - Testes: Pest
