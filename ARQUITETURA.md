@@ -1,8 +1,8 @@
 # ARQUITETURA.md — Sistema de Solicitação e Processamento de Reembolsos
 
-> Documento inicial da arquitetura, referente à issue `[01] Infra base`.
-> Nesta issue a aplicação contém apenas a base do starter kit oficial Laravel 12 + React/Inertia (autenticação, dashboard e settings), a infraestrutura PostgreSQL/Redis/Horizon, o ambiente local lerd, o build com code-splitting, a suíte Pest 4 e a CI.
-> O fluxo de domínio (reembolsos, despesas, tentativas, Policy, wizard, listagem, detalhes e regras RF01–RF07) está **planejado** e será implementado nas próximas issues; os diagramas abaixo distinguem o que já existe do que é o alvo arquitetural.
+> Documento atualizado até a issue `[03] Modelo de dados` (enums, UUID/`HasUuids`, `MoneyCast`, migrations, models, factories e seeders). A base original foi entregue na issue `[01] Infra base`.
+> A aplicação contém a base do starter kit oficial Laravel 12 + React/Inertia (autenticação, dashboard e settings), a infraestrutura PostgreSQL/Redis/Horizon, o ambiente local lerd, o build com code-splitting, a suíte Pest 4, a CI e a camada de dados do domínio de reembolsos.
+> O fluxo de domínio (Actions, Policy, wizard, listagem, detalhes, job/worker e regras RF01–RF07) está **planejado** e será implementado nas próximas issues; os diagramas abaixo distinguem o que já existe do que é o alvo arquitetural.
 
 ## 1. Stack e decisões travadas
 
@@ -17,7 +17,7 @@
 | Qualidade | Laravel Pint, `tsc --noEmit` (`npm run types:check`), Vite build, GitHub Actions |
 | Ambientes | lerd local (`.lerd.yaml` versionado, domínio `*.test`, PHP 8.4/Node 22) e Sail/Docker Compose (reprodutível/CI) |
 
-### Decisões desta issue
+### Decisões da issue 01 — infra base
 
 1. **Starter kit fixado no último commit Laravel 12** (`8f79a71d…`) em vez de `laravel new`, que hoje instalaria Laravel 13. O `composer.json` mantém `laravel/framework ^12.0` e exige `php ^8.3`; o runtime Docker/Sail é PHP 8.4.
 2. **Pest 4** substituiu PHPUnit 11 direto no `require-dev`. O PHPUnit 12 entra como dependência transitiva do Pest 4. Os 12 arquivos de teste do kit foram convertidos para o estilo Pest mantendo os 40 cenários (146 asserções) verdes. `tests/Pest.php` aplica `Tests\TestCase` em `Feature` e `Unit`.
@@ -126,24 +126,187 @@ flowchart TB
 ### 4.2. Banco de dados e cache/sessão
 
 - PostgreSQL 18 no Sail/CI; PostgreSQL do lerd no modo local. `phpunit.xml` fixa `DB_CONNECTION=pgsql`, `DB_DATABASE=testing`, `CACHE_STORE=array`, `SESSION_DRIVER=array` e `QUEUE_CONNECTION=sync` nos testes, herdando host/credenciais do ambiente.
-- Sessões em arquivo (`SESSION_DRIVER=file`) não usam a tabela `sessions` no fluxo; a migration permanece do starter kit (a alteração de `sessions.user_id` para varchar(36) e UUID em `users` está reservada às próximas issues, conforme `.ai/rules/model.md`).
+- Sessões em arquivo (`SESSION_DRIVER=file`) não usam a tabela `sessions` no fluxo; a migration base foi ajustada na issue 03 para `users.uuid` único e `sessions.user_id` `varchar(36)` nullable indexado (sem FK/`bigint`), conforme `.ai/rules/model.md`.
 - Cache e fila em Redis (`phpredis`), monitorados pelo Horizon no ambiente local/Sail.
 
-## 5. Estrutura de pastas relevante
+## 5. Modelo de dados (issue 03)
+
+### 5.1. Diagrama ER
+
+```mermaid
+erDiagram
+    users {
+        bigint id PK "interno, não exposto"
+        uuid uuid UK "chave Eloquent (UUIDv7)"
+        string name
+        string email UK
+        timestamp email_verified_at "nullable"
+        string password
+        text two_factor_secret "nullable"
+        text two_factor_recovery_codes "nullable"
+        timestamp two_factor_confirmed_at "nullable"
+        string remember_token "nullable"
+        timestamp created_at
+        timestamp updated_at
+    }
+
+    reimbursement_requests {
+        bigint id PK "interno, não exposto"
+        uuid uuid UK "chave Eloquent (UUIDv7)"
+        uuid user_id FK "users.uuid, ON DELETE RESTRICT"
+        string protocol UK "nullable; nulo em rascunho"
+        string status "CHECK draft/pending/processing/processed/failed, default draft"
+        string requester_name
+        char cpf "CHECK 11 digitos numericos"
+        string email
+        string department
+        text justification
+        bigint total_requested_cents "default 0, CHECK >= 0"
+        bigint total_approved_cents "default 0, CHECK >= 0"
+        bigint total_rejected_cents "default 0, CHECK >= 0"
+        int approved_count "default 0, CHECK >= 0"
+        int rejected_count "default 0, CHECK >= 0"
+        timestamp submitted_at "nullable"
+        timestamp processed_at "nullable"
+        timestamp created_at
+        timestamp updated_at
+    }
+
+    expenses {
+        bigint id PK "interno, não exposto"
+        uuid uuid UK "chave Eloquent (UUIDv7)"
+        uuid reimbursement_request_id FK "reimbursement_requests.uuid, ON DELETE CASCADE"
+        string category "ExpenseCategory"
+        string description
+        date spent_on
+        bigint amount_cents "CHECK > 0"
+        string receipt_number
+        text notes "nullable"
+        string result "nullable; CHECK approved/rejected"
+        jsonb rejection_reasons "nullable; array de RejectionReason"
+        timestamp created_at
+        timestamp updated_at
+    }
+
+    processing_attempts {
+        bigint id PK "interno, não exposto"
+        uuid uuid UK "chave Eloquent (UUIDv7)"
+        uuid reimbursement_request_id FK "reimbursement_requests.uuid, ON DELETE CASCADE"
+        int attempt "UNIQUE (reimbursement_request_id, attempt)"
+        string status "CHECK running/succeeded/failed"
+        timestamp started_at
+        timestamp finished_at "nullable"
+        text error "nullable"
+        timestamp created_at
+        timestamp updated_at
+    }
+
+    users ||--o{ reimbursement_requests : possui
+    reimbursement_requests ||--o{ expenses : contem
+    reimbursement_requests ||--o{ processing_attempts : registra
+```
+
+> A tabela `sessions` permanece do starter kit, sem relação/FK, com `user_id` `varchar(36)` nullable indexado (`SESSION_DRIVER=file`; sessões em arquivo). `password_reset_tokens`, `cache*` e `jobs*` não fazem parte do domínio de reembolsos.
+
+### 5.2. Identidade, UUID e foreign keys
+
+- `User`, `ReimbursementRequest`, `Expense` e `ProcessingAttempt` usam `Illuminate\Database\Eloquent\Concerns\HasUuids` (UUIDv7, `Str::uuid7()`), com `$primaryKey = 'uuid'`, `$keyType = 'string'`, `$incrementing = false` e `$hidden = ['id']`. O `id` bigint autoincremento existe apenas como chave interna do banco (não é exposto em JSON/props, rotas ou validações).
+- Como `HasUuids` não usa insert com retorno de ID, o `id` interno não vem preenchido no `create()`; quando necessário, é obtido com `refresh()`.
+- Rotas, `getKey()`, `route key`, validações `exists:...,uuid` e relações usam `uuid`. FKs são colunas `uuid` declaradas explicitamente referenciando `*.uuid` (nunca `foreignId()`/`constrained()` para `id`).
+- `users.uuid` é único; `users` mantém `$fillable = [name, email, password]`.
+- `sessions.user_id` é `string(36)` nullable indexado; `sessions` continua sem FK.
+
+```text
+users.uuid (UNIQUE)
+  ├── RESTRICT ── reimbursement_requests.user_id
+  │                 ├── CASCADE ── expenses.reimbursement_request_id
+  │                 └── CASCADE ── processing_attempts.reimbursement_request_id
+  └── (sem FK) sessions.user_id varchar(36) nullable index
+```
+
+### 5.3. Enums de domínio
+
+Todos os enums são backed strings em `app/Enums` com valores estáveis em inglês e `label()` em pt-BR:
+
+| Enum | Valores estáveis | Labels pt-BR |
+| --- | --- | --- |
+| `RequestStatus` | `draft`, `pending`, `processing`, `processed`, `failed` | Rascunho, Aguardando processamento, Processando, Processada, Falha |
+| `ExpenseCategory` | `food`, `transport`, `lodging`, `fuel`, `office_supplies`, `other` | Alimentação, Transporte, Hospedagem, Combustível, Material de escritório, Outros |
+| `ExpenseResult` | `approved`, `rejected` | Aprovada, Reprovada |
+| `RejectionReason` | `amount_above_limit`, `date_after_processing`, `duplicate_receipt` | Valor acima de R$ 500,00; Data posterior à data do processamento; Comprovante repetido na solicitação |
+| `AttemptStatus` | `running`, `succeeded`, `failed` | Em andamento, Concluída, Falhou |
+
+### 5.4. `MoneyCast`
+
+- `app/Casts/MoneyCast.php` implementa `CastsAttributes` e converte texto monetário brasileiro ↔ centavos inteiros (`bigint`) sem usar `float` em nenhuma etapa.
+- `MoneyCast::parse()` aceita `"150,00"`, `"1.234,56"`, `"1234"`, `"150,5"`, prefixo `R$`/`r$` com espaços, sinal `+`/`-` opcional, e rejeita formato americano, agrupamento inválido, mais de duas casas decimais, texto vazio/não numérico, tipos inválidos e valores que estouram `PHP_INT_MAX`/`bigint` (`InvalidArgumentException`). A conversão usa apenas strings/int.
+- `MoneyCast::format()` é o inverso: formata em padrão brasileiro sem prefixo `R$` (ex.: `123456 → "1.234,56"`, `-70000 → "-700,00"`).
+- Aplicações:
+  - `Expense`: cast `amount` (virtual) sobre `amount_cents`; `$fillable` inclui `amount` (nunca `amount_cents`) e `$appends` expõe `amount`.
+  - `ReimbursementRequest`: casts virtuais `total_requested`, `total_approved`, `total_rejected` sobre `*_cents`; `$appends` expõe os três formatos. Escritas via cast também atualizam a coluna `*_cents`.
+
+### 5.5. Integridade, constraints e índices
+
+| Tabela | Checks/UNIQUE | FKs | Índices |
+| --- | --- | --- | --- |
+| `users` | `uuid` único | — | `uuid` (unique) |
+| `sessions` | — | — | `user_id` (varchar 36) |
+| `reimbursement_requests` | `protocol` único (nulo em rascunho); `cpf ~ '^[0-9]{11}$'`; `status IN ('draft','pending','processing','processed','failed')`; totais e contagens `>= 0` | `user_id → users.uuid` `ON DELETE RESTRICT` | `(user_id, status, created_at)`; `protocol` unique; `uuid` unique |
+| `expenses` | `amount_cents > 0`; `result IS NULL OR result IN ('approved','rejected')` | `reimbursement_request_id → reimbursement_requests.uuid` `ON DELETE CASCADE` | `reimbursement_request_id`; `result`; `uuid` unique |
+| `processing_attempts` | `status IN ('running','succeeded','failed')`; `UNIQUE (reimbursement_request_id, attempt)` | `reimbursement_request_id → reimbursement_requests.uuid` `ON DELETE CASCADE` | `reimbursement_request_id`; unique composto; `uuid` unique |
+
+- As constraints de CHECK são criadas via `DB::statement` específico de PostgreSQL nas migrations `2026_12_19_000001` a `000003`.
+- `expenses.rejection_reasons` é `jsonb` nullable e usa `AsEnumCollection::of(RejectionReason::class)` no model.
+- `processing_attempts` mantém `created_at`/`updated_at` além de `started_at`/`finished_at`.
+
+### 5.6. Models, fillable e casts
+
+| Model | `$fillable` (mass assignment permitido) | Casts principais | Relações |
+| --- | --- | --- | --- |
+| `User` | `name`, `email`, `password` | `email_verified_at`/`two_factor_confirmed_at` datetime, `password` hashed | `reimbursementRequests(): HasMany` |
+| `ReimbursementRequest` | `requester_name`, `cpf`, `email`, `department`, `justification` | `status` → `RequestStatus`; totais/contagens int; `total_*` → `MoneyCast`; `submitted_at`/`processed_at` datetime | `user(): BelongsTo`, `expenses(): HasMany`, `processingAttempts(): HasMany` |
+| `Expense` | `category`, `description`, `spent_on`, `amount`, `receipt_number`, `notes` | `category` → `ExpenseCategory`; `spent_on` date; `amount_cents` int; `amount` → `MoneyCast`; `result` → `ExpenseResult`; `rejection_reasons` → `AsEnumCollection(RejectionReason)` | `reimbursementRequest(): BelongsTo` |
+| `ProcessingAttempt` | `attempt`, `status`, `started_at`, `finished_at`, `error` | `attempt` int; `status` → `AttemptStatus`; datas datetime | `reimbursementRequest(): BelongsTo` |
+
+- `status`, `protocol`, totais/contagens, datas de submissão/processamento e FKs (`user_id`, `reimbursement_request_id`) **nunca** são fillable; seeders/factories usam `forceFill`/mass assignment desguardado controlado. `result`, `rejection_reasons` e `amount_cents` também não são fillable em `Expense`.
+- `ReimbursementRequest::$attributes['status'] = 'draft'` reflete o default `draft` do banco mesmo sem `refresh()`.
+
+### 5.7. Factories e seeders
+
+- `ReimbursementRequestFactory` (estados `draft`, `pending`, `processing`, `processed`, `failed`, `forUser`), `ExpenseFactory` (`approved`, `rejected`, `ofCategory`) e `ProcessingAttemptFactory` (`running`, `succeeded`, `failed`, `withAttempt`) usam UUID/FKs gerados por model e valores monetários em centavos inteiros (sem float). `UserFactory` do kit passou a criar usuários com UUID via `HasUuids`.
+- `DemoUserSeeder` (idempotente por e-mail) cria usuários fictícios verificados:
+  - `demo@example.com` / `password` — Maria Fernanda Lima;
+  - `outro@example.com` / `password` — João Pedro Almeida.
+- `ReimbursementRequestSeeder` (idempotente por chave natural: `protocol` quando existe, ou `user_id` + snapshot/justificativa nos rascunhos; despesas por descrição; tentativas por `(request, attempt)`) cria dados coerentes por usuário:
+  - demo: rascunho incompleto (0 despesas), rascunho completo (2 despesas), processada com o exemplo do README (`REQ-2026-0001`: 150+250+700+250 → solicitado 1.350,00, aprovado 650,00, reprovado 700,00, 3 aprovadas/1 reprovada), processada com os 3 motivos de reprovação (`REQ-2026-0002`: valor acima do limite, data posterior ao processamento, comprovante repetido em duas despesas), falha com 3 tentativas (`REQ-2026-0003`);
+  - outro: solicitação processada (`REQ-2026-0004`) e rascunho incompleto, provando isolamento entre usuários.
+- `DatabaseSeeder` chama `DemoUserSeeder` e `ReimbursementRequestSeeder`. Executar `php artisan db:seed` repetidamente não duplica registros (7 solicitações, 13 despesas, 6 tentativas, 2 usuários).
+
+### 5.8. Decisões desta issue
+
+1. **Migrations base de `users`/`sessions` ajustadas diretamente** (projeto ainda não implantado): `users.uuid` único e `sessions.user_id varchar(36)` nullable indexado. Instalações novas já nascem corretas; bancos locais/volumes antigos exigem `migrate:fresh --seed` (documentado no `INSTALL.md`).
+2. **UUID no banco como coluna `uuid`** (tipo nativo PostgreSQL) além de `id` bigint interno; FKs referenciam `*.uuid` explicitamente, com `RESTRICT` no usuário e `CASCADE` nas despesas/tentativas.
+3. **Integridade crítica no banco via CHECK/UNIQUE/FK** em vez de confiar apenas no Eloquent: CPF com 11 dígitos, `amount_cents > 0`, totais/contagens não negativos, status/resultado permitidos, protocolo único e `UNIQUE (reimbursement_request_id, attempt)`.
+4. **Dinheiro sempre em centavos inteiros** (`bigint`/`jsonb` sem float), com `MoneyCast` validando na fronteira de entrada e formatando na saída.
+
+## 6. Estrutura de pastas relevante
 
 ```text
 app/
   Actions/Fortify/          # ações do starter kit (criação/reset de usuário)
+  Casts/MoneyCast.php       # texto BR ↔ centavos inteiros (sem float)
+  Enums/                    # RequestStatus, ExpenseCategory, ExpenseResult, RejectionReason, AttemptStatus
   Http/Controllers/         # controllers (settings no starter kit; domínio nas próximas issues)
   Http/Middleware/          # HandleAppearance, HandleInertiaRequests
   Http/Requests/Settings/   # Form Requests do starter kit
-  Models/User.php           # model base do starter kit
+  Models/                   # User, ReimbursementRequest, Expense, ProcessingAttempt (HasUuids)
   Providers/                # App, Fortify e Horizon
 config/
   horizon.php               # configuração publicada do Horizon
 database/
-  migrations/               # migrations base do starter kit
-  seeders/DatabaseSeeder.php
+  factories/                # User, ReimbursementRequest, Expense, ProcessingAttempt
+  migrations/               # base do starter kit (users/sessions ajustados) + domínio (requests, expenses, attempts)
+  seeders/                  # DatabaseSeeder, DemoUserSeeder, ReimbursementRequestSeeder
 resources/
   js/app.tsx                # entrada Inertia + import.meta.glob lazy das páginas
   js/pages/**               # páginas React (Inertia)
@@ -152,16 +315,17 @@ resources/
 tests/
   Pest.php                  # configuração Pest (Feature/Unit estendem Tests\TestCase)
   TestCase.php              # withoutVite() + helper Fortify
-  Feature/**, Unit/**       # suíte base convertida para Pest 4
+  Unit/                     # Example, EnumsTest, MoneyCastTest
+  Feature/                  # suíte base, Database/ConstraintsTest, Models/ModelsTest, ReimbursementRequestSeederTest
 .github/workflows/tests.yml # CI (PostgreSQL 18, PHP 8.4, Node 22)
 compose.yaml                # Sail: app, horizon, pgsql 18, redis + healthchecks
 .lerd.yaml                  # site local lerd (reembolsos.test, PHP 8.4, Node 22)
 INSTALL.md / ARQUITETURA.md # documentação
 ```
 
-## 6. Fora do escopo desta issue (próximas issues)
+## 7. Fora do escopo desta issue (próximas issues)
 
-- Models/migrations de `ReimbursementRequest`, `Expense`, `ProcessingAttempt`; enums de domínio; `HasUuids` em `User`/models; migration de `sessions.user_id` varchar(36).
-- Policy de reembolso, wizard de 3 etapas, listagem com filtros/paginação/polling, detalhes e ação de reprocessar.
-- Actions `SaveDraft`, `SubmitRequest`, `ProcessRequest`, `RetryRequest`, Job de processamento e `ExpenseAnalyzer` (RF04).
-- Seeders de demonstração, simulação de falha técnica (`REIMBURSEMENT_SIMULATE_FAILURE`), testes de domínio/IDOR/concorrência e E2E com Pest Browser.
+- Regras de validação `Cpf`/`Money`, Actions (`SaveDraft`, `SubmitRequest`, `ProcessRequest`, `RetryRequest`), Policy de reembolso e controllers/rotas de negócio.
+- Wizard de 3 etapas (salvar/retomar rascunho, revisão e envio), listagem com filtros/paginação/polling, detalhes e ação de reprocessar.
+- Job de processamento, worker/Horizon do fluxo de reembolso, `ExpenseAnalyzer` (RF04), envio/retry atômicos e simulação de falha técnica (`REIMBURSEMENT_SIMULATE_FAILURE`).
+- Testes de domínio/IDOR/concorrência, testes de fila via worker real, frontend de reembolso e E2E com Pest Browser.

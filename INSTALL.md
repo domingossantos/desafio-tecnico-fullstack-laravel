@@ -1,7 +1,7 @@
 # INSTALL.md — Sistema de Solicitação e Processamento de Reembolsos
 
-> Documento de instalação e execução. Nesta issue (`[01] Infra base`) estão cobertos somente a base Laravel 12 + React/Inertia, banco PostgreSQL, Redis, Horizon, fila, build do frontend, testes, Pint, tipos e CI.
-> Regras de negócio, fluxo de reembolso, reprocessamento e credenciais de demonstração serão completados nas próximas issues (seções marcadas no final).
+> Documento de instalação e execução. Cobre a base Laravel 12 + React/Inertia, PostgreSQL, Redis, Horizon, fila, build do frontend, testes, Pint, tipos e CI (issue `[01] Infra base`) e a camada de dados do sistema de reembolsos — enums, UUID/`HasUuids`, `MoneyCast`, migrations, models, factories e seeders fictícios de demonstração (issue `[03] Modelo de dados`).
+> Regras de negócio, fluxo de reembolso, reprocessamento e telas de domínio serão completados nas próximas issues (seções marcadas no final).
 
 ## 1. Pré-requisitos e versões
 
@@ -73,16 +73,32 @@ podman exec lerd-postgres psql -U postgres -c 'CREATE DATABASE testing;'
 
 > O PHP do lerd roda dentro do container `lerd-php84-fpm`; por isso o `.env` local usa `DB_HOST=lerd-postgres` e `REDIS_HOST=lerd-redis`. Se você executar ferramentas diretamente no host (fora do container), use `127.0.0.1` e a porta publicada do Redis (`6380` no lerd validado). Os comandos desta seção devem ser executados pelos shims `php`/`composer`/`npm` na raiz do projeto.
 
-### 2.4. Banco, frontend e execução
+### 2.4. Banco, seeders, frontend e execução
 
 ```bash
-php artisan migrate --seed
+php artisan migrate:fresh --seed
 
 npm run build          # obrigatório antes de abrir a UI; também gera os tipos do Wayfinder
 php artisan serve      # alternativa ao vhost do lerd; com o lerd use http://reembolsos.test
 ```
 
-Abra `http://reembolsos.test` (ou o domínio mostrado por `lerd sites`). O seed inicial do starter kit cria o usuário `test@example.com` (senha `password`); credenciais oficiais de demonstração serão substituídas nas próximas issues.
+> **Importante (issue 03):** a migration base de `users`/`sessions` foi ajustada para incluir `users.uuid` único e `sessions.user_id varchar(36)` nullable indexado. Em um banco local criado nas issues anteriores, rode `php artisan migrate:fresh --seed` (comando **destrutivo** do banco de desenvolvimento local). O comando também funciona do zero em banco limpo. `php artisan migrate --seed` em banco novo continua válido; em banco antigo, é necessário `migrate:fresh`.
+
+Abra `http://reembolsos.test` (ou o domínio mostrado por `lerd sites`).
+
+#### Credenciais de demonstração (fictícias)
+
+| Nome | E-mail | Senha | Observação |
+| --- | --- | --- | --- |
+| Maria Fernanda Lima | `demo@example.com` | `password` | usuário principal com 5 solicitações de demonstração |
+| João Pedro Almeida | `outro@example.com` | `password` | segundo usuário com 2 solicitações, para provar isolamento |
+
+Os dados criados por `DatabaseSeeder` → `DemoUserSeeder` + `ReimbursementRequestSeeder` são fictícios e idempotentes: executar `php artisan db:seed` novamente não duplica registros. Cenários criados:
+- rascunho incompleto (sem despesas) e rascunho completo com despesas;
+- solicitação processada com o exemplo do README (150+250+700+250 → total 1.350,00; aprovado 650,00; reprovado 700,00; 3 aprovadas/1 reprovada);
+- solicitação processada com os 3 motivos de reprovação (valor acima do limite, data posterior ao processamento, comprovante repetido);
+- solicitação em falha com 3 tentativas de processamento registradas;
+- solicitações do segundo usuário (`outro@example.com`) para isolamento.
 
 Worker/Horizon local (fila `redis`):
 
@@ -135,8 +151,10 @@ Com Composer local, basta `composer install --no-interaction --prefer-dist`.
 ```bash
 ./vendor/bin/sail up -d
 ./vendor/bin/sail artisan key:generate
-./vendor/bin/sail artisan migrate --seed
+./vendor/bin/sail artisan migrate:fresh --seed
 ```
+
+> Em volume novo, `migrate:fresh --seed` cria o schema já com `users.uuid` e `sessions.user_id varchar(36)` e popula os dados fictícios de demonstração (`demo@example.com` / `password`, `outro@example.com` / `password`). Em volume preexistente das issues anteriores, `migrate:fresh --seed` também é necessário porque a migration base foi ajustada (ação **destrutiva** dos dados locais); para reaplicar apenas os seeders sem apagar o banco, use `./vendor/bin/sail artisan db:seed` (idempotente).
 
 O serviço `pgsql` cria automaticamente o banco `laravel` e o banco `testing` (script `vendor/laravel/sail/database/pgsql/create-testing-database.sql` montado em `/docker-entrypoint-initdb.d/`). Em um volume já existente, crie o banco de testes manualmente se necessário:
 
@@ -210,9 +228,21 @@ Nunca commite `.env`, `.lerd.local.yaml`, `vendor/`, `node_modules/`, `public/bu
 
 ## 6. Testes, Pest e Pint
 
-- Suíte convertida para Pest 4 (`tests/Pest.php` estende `Tests\TestCase` em `Feature` e `Unit`); todos os cenários do starter kit foram mantidos: autenticação, registro, verificação de e-mail, confirmação/reset de senha, desafio 2FA, dashboard, perfil e segurança (40 testes, 146 asserções no estado validado).
-- `tests/TestCase.php` aplica `$this->withoutVite()` no `setUp()`, então `php artisan test` não depende de `public/build` existir. Isso foi validado removendo `public/build` antes de rodar a suíte.
+- Suíte convertida para Pest 4 (`tests/Pest.php` estende `Tests\TestCase` em `Feature` e `Unit`); todos os cenários do starter kit foram mantidos (autenticação, registro, verificação de e-mail, confirmação/reset de senha, desafio 2FA, dashboard, perfil e segurança) e ajustados para UUID em `User`/verificação de e-mail.
+- Testes da camada de dados (issue 03), todos rodando em PostgreSQL real (`testing`):
+  - `tests/Unit/EnumsTest.php`: todos os cases e labels pt-BR dos 5 enums;
+  - `tests/Unit/MoneyCastTest.php`: `format`/`parse`, round-trip, formatos aceitos/rejeitados, prefixo `R$`, milhar, centavos, negativo, limite `bigint` e precisão inteira sem float;
+  - `tests/Feature/Database/ConstraintsTest.php`: CHECKs de CPF/`amount_cents`/totais/contagens/status/result, `protocol` único, FK `RESTRICT`/`CASCADE`, `UNIQUE (reimbursement_request_id, attempt)` e índices/colunas esperados;
+  - `tests/Feature/Models/ModelsTest.php`: UUIDv7 como chave, `id` interno não exposto, relacionamentos, casts de enums/datas/money, fillable bloqueando campos sensíveis e estados das factories;
+  - `tests/Feature/ReimbursementRequestSeederTest.php`: cenários dos seeders, isolamento entre usuários, idempotência e login com credenciais demo.
+- Total validado no estado atual: **166 testes / 594 asserções** verdes em PostgreSQL (40 testes da base do kit + novos).
+- `tests/TestCase.php` aplica `$this->withoutVite()` no `setUp()`, então `php artisan test` não depende de `public/build` existir.
 - Formatação PHP: `vendor/bin/pint --test` (preset `laravel`).
+- Para validar banco/seeders manualmente no PostgreSQL local:
+  ```bash
+  php artisan migrate:fresh --seed
+  php artisan db:seed   # repetir: deve ser idempotente (sem duplicar usuários/solicitações/despesas/tentativas)
+  ```
 
 ## 7. CI (GitHub Actions)
 
@@ -249,7 +279,7 @@ A execução real no GitHub Actions depende de fazer push; nesta execução o wo
 
 ## 9. Seções a completar nas próximas issues
 
-- **Regras de negócio e fluxo de reembolsos (RF01–RF07):** a completar nas próximas issues (models, migrations, enums, Policy, Actions, wizard, listagem, detalhes, fila de processamento e `ExpenseAnalyzer`).
-- **Reprodução de falha técnica e reprocessamento (RF07):** a completar nas próximas issues (incluindo o uso de `REIMBURSEMENT_SIMULATE_FAILURE=false/true` em `APP_ENV=local`).
-- **Credenciais de demonstração e seeders fictícios:** a completar nas próximas issues. Nesta base existe apenas o seeder padrão do starter kit (`test@example.com` / `password`).
-- **Limitações conhecidas desta issue:** sem domínio de reembolso implementado; sem traduções pt_BR completas/telas de settings refinadas; sem E2E/navegador; `compose.yaml` validado por sintaxe e configuração, mas o `up` completo do Sail não foi executado neste ambiente (porta 80 ocupada pelo nginx do lerd e build de imagem Sail não realizado); o workflow de CI ainda não foi executado no GitHub (sem push nesta etapa).
+- **Regras de negócio e fluxo de reembolsos (RF01–RF07):** a camada de dados já existe (issue 03: enums, UUID/`HasUuids`, `MoneyCast`, migrations com constraints, models, factories e seeders). Faltam validações `Cpf`/`Money`, Actions (`SaveDraft`, `SubmitRequest`, `ProcessRequest`, `RetryRequest`), Policy, wizard, listagem, detalhes, job/fila de processamento e `ExpenseAnalyzer`.
+- **Reprodução de falha técnica e reprocessamento (RF07):** a completar nas próximas issues (incluindo o uso de `REIMBURSEMENT_SIMULATE_FAILURE=false/true` em `APP_ENV=local`); o seed de demonstração já contém uma solicitação em falha com 3 tentativas registradas.
+- **Credenciais de demonstração e seeders fictícios:** implementados na issue 03 — `demo@example.com` / `password` e `outro@example.com` / `password`, criados por `DemoUserSeeder` + `ReimbursementRequestSeeder` de forma idempotente (`php artisan migrate:fresh --seed`).
+- **Limitações conhecidas:** sem telas/rotas de domínio de reembolso implementadas (apenas camada de dados); sem traduções pt_BR completas/telas de settings refinadas; sem E2E/navegador; `compose.yaml` validado por sintaxe e configuração, mas o `up` completo do Sail não foi executado neste ambiente (porta 80 ocupada pelo nginx do lerd e build de imagem Sail não realizado); o workflow de CI ainda não foi executado no GitHub (sem push nesta etapa).
