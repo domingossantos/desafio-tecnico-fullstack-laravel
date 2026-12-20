@@ -26,6 +26,32 @@ export type UseCurrentUrlReturn = {
     whenCurrentUrl: WhenCurrentUrlFn;
 };
 
+export function isNavItemActive(
+    href: NonNullable<InertiaLinkProps['href']>,
+    isCurrentUrl: IsCurrentUrlFn,
+    isCurrentOrParentUrl: IsCurrentOrParentUrlFn,
+): boolean {
+    const url = toUrl(href);
+    let path = url;
+
+    if (url.startsWith('http')) {
+        try {
+            path = new URL(url).pathname;
+        } catch {
+            return isCurrentUrl(href);
+        }
+    }
+
+    const pathname = path.split(/[?#]/)[0];
+    const isReimbursementRoute =
+        pathname === '/reimbursement-requests' ||
+        pathname.startsWith('/reimbursement-requests/');
+
+    return isReimbursementRoute
+        ? isCurrentOrParentUrl(href)
+        : isCurrentUrl(href);
+}
+
 export function useCurrentUrl(): UseCurrentUrlReturn {
     const page = usePage();
     const currentUrlPath = new URL(

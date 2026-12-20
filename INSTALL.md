@@ -1,7 +1,7 @@
 # INSTALL.md — Sistema de Solicitação e Processamento de Reembolsos
 
-> Documento de instalação e execução. Cobre a base Laravel 12 + React/Inertia, PostgreSQL, Redis, Horizon, fila, build do frontend, testes, Pint, tipos e CI (issue `[01] Infra base`), a camada de dados/enums/UUID/`MoneyCast`/seeders (issue `[03] Modelo de dados`), as regras puras CPF/`Money`/RF04 e a Policy/localização (issues `[05]`/`[07]`) e o núcleo backend de solicitações — config, Form Requests, Actions, Job com retry/backoff/`failed()` e testes com fila real (issue `[10] Núcleo backend`).
-> Controllers/rotas HTTP de reembolso, wizard, listagem, detalhes e E2E serão completados nas próximas issues (seções marcadas no final).
+> Documento de instalação e execução. Cobre a base Laravel 12 + React/Inertia, PostgreSQL, Redis, Horizon, fila, build do frontend, testes, Pint, tipos e CI (issue `[01] Infra base`), a camada de dados/enums/UUID/`MoneyCast`/seeders (issue `[03] Modelo de dados`), as regras puras CPF/`Money`/RF04 e a Policy/localização (issues `[05]`/`[07]`), o núcleo backend de solicitações — config, Form Requests, Actions, Job com retry/backoff/`failed()` e testes com fila real (issue `[10] Núcleo backend`) — e o fluxo HTTP/Inertia completo — rotas/controller, wizard 3 etapas, listagem com filtros/paginação/polling, detalhes/reprocessar e testes Pest/Vitest (issue `[12] Fluxo HTTP/Inertia`).
+> E2E com Pest Browser/MCP de navegador e validação final de entrega ficam para a issue final.
 
 ## 1. Pré-requisitos e versões
 
@@ -112,6 +112,13 @@ php artisan queue:work redis
 
 O núcleo backend já inclui o Job `ProcessReimbursementRequest`, as Actions `SaveDraft`/`SubmitRequest`/`ProcessRequest`/`RetryRequest` e a reprodução de falha técnica descrita na seção 3.5.
 
+Telas e rotas de solicitações (issue 12), autenticadas e verificadas:
+- `/reimbursement-requests` — listagem com filtros de situação/período, paginação, tabela/cards e polling automático enquanto houver solicitações `pending`/`processing` (pausa com a aba oculta);
+- `/reimbursement-requests/create` — wizard de 3 etapas (Identificação, Despesas, Revisão) com salvamento de rascunho e envio; asterisco vermelho nos obrigatórios, campos com formato usam máscara durante a digitação (CPF `000.000.000-00`, valor `1.234,56` com prefixo visual `R$`, data `dd/mm/aaaa` com botão de calendário e conversão para `Y-m-d` no envio) e validação alinhada client/server; o limite RF04 exibido no alerta vem do backend (`amountLimitLabel`, derivado de `ExpenseAnalyzer::AMOUNT_LIMIT_CENTS`/`MoneyCast`);
+- `/reimbursement-requests/{uuid}/edit` — retomada/edição de rascunho e envio para processamento;
+- `/reimbursement-requests/{uuid}` — detalhes com totais/contagens, despesas aprovadas/reprovadas com motivos, histórico de tentativas e ação “Reprocessar” para solicitações `failed` do dono;
+- item “Solicitações” na sidebar e CTA no painel. O acesso a solicitações de outro usuário retorna 403 e UUID inexistente retorna 404.
+
 ### 2.5. Testes e portões no modo lerd
 
 ```bash
@@ -197,7 +204,7 @@ Com o worker rodando (`php artisan horizon` ou `php artisan queue:work redis` no
    ```dotenv
    REIMBURSEMENT_SIMULATE_FAILURE=true
    ```
-   e recarregue a config (`php artisan config:clear`). Cada tentativa registra um `ProcessingAttempt` com `status=failed`, `finished_at` e `error` contendo “Falha técnica simulada…”, mantendo a solicitação em `processing` durante o retry automático. Esgotadas as tentativas (`job_tries`), o worker chama `failed()` do Job: a solicitação passa para `failed`, o erro vai para `Log::error` (com `request_uuid` e mensagem) e o job entra em `failed_jobs`.
+   e recarregue a config (`php artisan config:clear`). Cada tentativa registra um `ProcessingAttempt` com `status=failed`, `finished_at` e `error` contendo “Falha técnica simulada…”, mantendo a solicitação em `processing` durante o retry automático. Esgotadas as tentativas (`job_tries`), o worker chama `failed()` do Job: a solicitação passa para `failed`, o erro vai para `Log::error` (com `request_uuid` e mensagem) e o job entra em `failed_jobs`. Na tela de detalhes, o frontend recebe apenas uma mensagem genérica sanitizada; o texto técnico bruto permanece no banco/logs.
 2. Desligue a simulação (`REIMBURSEMENT_SIMULATE_FAILURE=false`), rode `php artisan config:clear` e reprocesse via `RetryRequest` (dono + status `failed` → `pending`, `processed_at` limpo, histórico de tentativas preservado) com o worker ativo: a nova tentativa conclui em `processed` com resultados/totais do RF04. Reprovações de despesa (RF04) por si só nunca levam a solicitação a `failed`.
 3. A suíte automatizada cobre o fluxo sem depender de worker externo: os testes usam `QUEUE_CONNECTION=database` (tabela `jobs`) e executam o worker real via `queue:work database --once`:
    ```bash
@@ -238,14 +245,16 @@ Nunca commite `.env`, `.lerd.local.yaml`, `vendor/`, `node_modules/`, `public/bu
 
 ## 5. Frontend, bundle e `types:check`
 
-- O resolver do Inertia usa `import.meta.glob('./pages/**/*.tsx')` (sem `eager`), gerando um chunk separado por página. O build validado gerou 12 chunks de página (`welcome`, `login`, `register`, `dashboard`, `settings/profile`, etc.).
+- O resolver do Inertia usa `import.meta.glob('./pages/**/*.tsx')` (sem `eager`), gerando um chunk separado por página. O build validado gerou chunks de página incluindo `welcome`, `login`, `register`, `dashboard`, `settings/profile`, `settings/security`, `reimbursement-requests/{index,form,show}`.
 - `vite.config.ts` separa o vendor em `react-vendor` (React/ReactDOM/scheduler) e `inertia-vendor` (`@inertiajs/*`) via `build.rollupOptions.output.manualChunks`, sem aumentar `chunkSizeWarningLimit`.
-- Tamanhos reais do build validado (Vite 7.3.8):
-  - entrada da aplicação `app-*.js`: **100,13 kB** (gzip 34,38 kB);
+- Tamanhos reais do build validado (Vite 7.3.8, após a issue 12):
+  - entrada da aplicação `app-*.js`: **102,41 kB** (gzip 35,27 kB);
   - `react-vendor-*.js`: **223,18 kB** (gzip 69,55 kB);
-  - `inertia-vendor-*.js`: **232,03 kB** (gzip 78,66 kB);
-  - `app-*.css`: **88,39 kB** (gzip 14,77 kB);
-  - nenhum chunk individual ultrapassa 500 kB e o aviso de tamanho do Vite não aparece. O total inicial em JS (app + vendors) é ~555 kB minificados (~183 kB gzip), dividido em três chunks.
+  - `inertia-vendor-*.js`: **232,04 kB** (gzip 78,66 kB);
+  - `app-*.css`: **100,55 kB** (gzip 17,48 kB);
+  - páginas de reembolso sob demanda: `form-*.js` **32,12 kB** (gzip 10,24 kB), `show-*.js` **21,88 kB** (gzip 7,51 kB) e `reimbursement-requests-*.js` **14,01 kB** (gzip 4,80 kB);
+  - nenhum chunk individual ultrapassa 500 kB e o aviso de tamanho do Vite não aparece. O total inicial em JS (app + vendors) é ~557 kB minificados (~183 kB gzip), dividido em três chunks.
+- `npm run build:ssr` compila também o entry SSR (`bootstrap/ssr/ssr.js` + assets) sem erro.
 - Antes do `manualChunks`, a entrada `app-*.js` tinha 558,17 kB e o Vite emitia o aviso de chunk > 500 kB.
 - `npm run types:check` (`tsc --noEmit`) requer o build prévio para que os arquivos tipados do Wayfinder existam.
 
@@ -259,11 +268,14 @@ Nunca commite `.env`, `.lerd.local.yaml`, `vendor/`, `node_modules/`, `public/bu
   - `tests/Feature/Models/ModelsTest.php`: UUIDv7 como chave, `id` interno não exposto, relacionamentos, casts de enums/datas/money, fillable bloqueando campos sensíveis e estados das factories;
   - `tests/Feature/ReimbursementRequestSeederTest.php`: cenários dos seeders, isolamento entre usuários, idempotência e login com credenciais demo.
 - Testes do núcleo backend de solicitações (issue 10), em `tests/Feature/ReimbursementRequests/`:
-  - `FormRequestsTest.php`: regras/atributos pt-BR de `SaveDraftRequest` e `SubmitRequestRequest`, CPF, `Money`, enum, data e RF04 não bloqueando a submissão;
+  - `FormRequestsTest.php`: regras/atributos pt-BR de `SaveDraftRequest` e `SubmitRequestRequest`, CPF mascarado obrigatório, `Money` + máscara canônica `1.234,56`, enum, data `Y-m-d` e RF04 não bloqueando a submissão;
   - `SaveDraftTest.php`: criação/atualização de rascunho, normalização de CPF, recálculo de total, substituição atômica de despesas, Policy e mass assignment;
   - `SubmitRequestTest.php`: transição `draft`→`pending`, protocolo único, UPDATE condicional, `afterCommit`, envio duplicado e autorização;
   - `ProcessingJobTest.php` e `RetryRequestTest.php`: Job com fila real (`QUEUE_CONNECTION=database` + `queue:work database --once`), exemplo de totais do README, motivos RF04, idempotência, `processing` órfão, falha simulada/retries/backoff/`failed()`/`Log::error`, `failed()` preservando `processed` e fluxo `failed → RetryRequest → worker → processed`.
-- Total validado no estado atual: **395 testes / 1499 asserções** verdes em PostgreSQL (incluindo os 84 testes/432 asserções novos do núcleo backend).
+- Testes do fluxo HTTP/Inertia (issue 12):
+  - `HttpFlowTest.php`: convidado (rotas `auth`), listagem isolada por usuário com ordenação estável/filtros/período/combinações/query string/paginação/props sem `id`, create/edit e defaults/rascunho (`amountLimitLabel`), store/update/submit com erros pt-BR e flashes, negações IDOR/não-rascunho sem alterar dados, aceite de despesas RF04 no submit, show completo/motivos/tentativas/erro sanitizado/404, retry dono+failed/negações/duplicidade, dispatch com `Queue::fake()`/`Queue::assertPushed` e fluxo HTTP real com fila `database` + worker (`submit → processed → failed → retry → processed`);
+  - Vitest: `resources/js/lib/__tests__/reimbursement.test.ts`, `resources/js/hooks/__tests__/use-conditional-polling.test.tsx` e `resources/js/components/__tests__/flash-message.test.tsx` (além da suíte existente).
+- Total validado no estado atual: **435 testes / 2175 asserções** Pest em PostgreSQL e **163 testes Vitest** verdes.
 - `tests/TestCase.php` aplica `$this->withoutVite()` no `setUp()`, então `php artisan test` não depende de `public/build` existir.
 - Formatação PHP: `vendor/bin/pint --test` (preset `laravel`).
 - Para validar banco/seeders manualmente no PostgreSQL local:
@@ -307,7 +319,7 @@ A execução real no GitHub Actions depende de fazer push; nesta execução o wo
 
 ## 9. Seções a completar nas próximas issues
 
-- **Regras de negócio e fluxo de reembolsos (RF01–RF07):** já existem a camada de dados (issue 03), as regras puras `Cpf`/`Money`/`ExpenseAnalyzer`, a Policy/localização (issues 05/07) e o núcleo backend (issue 10: `config/reimbursement.php`, `SaveDraftRequest`/`SubmitRequestRequest`, Actions `SaveDraft`/`SubmitRequest`/`ProcessRequest`/`RetryRequest` e Job `ProcessReimbursementRequest`). Faltam controllers/rotas HTTP de reembolso, integração nas telas, wizard, listagem, detalhes/polling e E2E.
-- **Reprodução de falha técnica e reprocessamento (RF07):** implementada no núcleo backend — passos em 3.5 (`REIMBURSEMENT_SIMULATE_FAILURE=true/false`, `job_tries=3`, `job_backoff=[5,15]`, `failed()`, `RetryRequest` e testes com worker real); o seed de demonstração contém uma solicitação em falha com 3 tentativas registradas.
+- **Regras de negócio e fluxo de reembolsos (RF01–RF07):** implementadas — camada de dados (issue 03), regras puras `Cpf`/`Money`/`ExpenseAnalyzer`, Policy/localização (issues 05/07), núcleo backend (issue 10: `config/reimbursement.php`, Form Requests, Actions e Job) e fluxo HTTP/Inertia completo (issue 12: rotas/controller, wizard 3 etapas, listagem com filtros/paginação/polling, detalhes/reprocessar e navegação “Solicitações”).
+- **Reprodução de falha técnica e reprocessamento (RF07):** implementada no núcleo backend — passos em 3.5 (`REIMBURSEMENT_SIMULATE_FAILURE=true/false`, `job_tries=3`, `job_backoff=[5,15]`, `failed()`, `RetryRequest` e testes com worker real); o seed de demonstração contém uma solicitação em falha com 3 tentativas registradas e a tela de detalhes oferece a ação “Reprocessar”.
 - **Credenciais de demonstração e seeders fictícios:** implementados na issue 03 — `demo@example.com` / `password` e `outro@example.com` / `password`, criados por `DemoUserSeeder` + `ReimbursementRequestSeeder` de forma idempotente (`php artisan migrate:fresh --seed`).
-- **Limitações conhecidas:** ainda sem telas/rotas de domínio de reembolso (apenas núcleo backend + camada de dados); sem traduções pt_BR completas/telas de settings refinadas; sem E2E/navegador; `compose.yaml` em uso pelos containers locais já ativos, mas o workflow de CI ainda não foi executado no GitHub (sem push nesta etapa).
+- **Limitações conhecidas:** E2E com Pest Browser/MCP de navegador fica para a issue final; o workflow de CI ainda não foi executado no GitHub (sem push nesta etapa); `compose.yaml` foi validado com os containers locais já ativos.

@@ -28,7 +28,7 @@ class SubmitRequestRequest extends FormRequest
     {
         return [
             'requester_name' => ['bail', 'required', 'string', 'max:255'],
-            'cpf' => ['bail', 'required', 'string', 'regex:/^(\d{3}\.\d{3}\.\d{3}-\d{2}|\d{11})$/D', 'cpf'],
+            'cpf' => ['bail', 'required', 'string', 'regex:/^\d{3}\.\d{3}\.\d{3}-\d{2}$/D', 'cpf'],
             'email' => ['bail', 'required', 'string', 'email', 'max:255'],
             'department' => ['bail', 'required', 'string', 'max:255'],
             'justification' => ['bail', 'required', 'string', 'max:2000'],
@@ -38,7 +38,7 @@ class SubmitRequestRequest extends FormRequest
             'expenses.*.category' => ['bail', 'required', 'string', Rule::enum(ExpenseCategory::class)],
             'expenses.*.description' => ['bail', 'required', 'string', 'max:255'],
             'expenses.*.spent_on' => ['bail', 'required', 'date_format:Y-m-d'],
-            'expenses.*.amount' => ['bail', 'required', 'string', new Money],
+            'expenses.*.amount' => ['bail', 'required', 'string', new Money, 'regex:/^(?:R\$\s*)?\d{1,3}(?:\.\d{3})*,\d{2}$/D'],
             'expenses.*.receipt_number' => ['bail', 'required', 'string', 'max:255'],
             'expenses.*.notes' => ['nullable', 'string', 'max:1000'],
         ];
@@ -56,6 +56,16 @@ class SubmitRequestRequest extends FormRequest
             'expenses.*.amount' => 'valor',
             'expenses.*.receipt_number' => 'número do comprovante',
             'expenses.*.notes' => 'observações',
+        ];
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    public function messages(): array
+    {
+        return [
+            'expenses.*.amount.regex' => 'O campo valor deve estar no formato 1.234,56.',
         ];
     }
 }

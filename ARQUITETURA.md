@@ -1,8 +1,8 @@
 # ARQUITETURA.md — Sistema de Solicitação e Processamento de Reembolsos
 
-> Documento atualizado até a issue `[10] Núcleo backend, Job e reprocessamento` (Form Requests, Actions `SaveDraft`/`SubmitRequest`/`ProcessRequest`/`RetryRequest`, Job assíncrono com retry/backoff/`failed()` e testes com fila real). A base original foi entregue nas issues `[01] Infra base`, `[03] Modelo de dados`, `[05] Domínio puro`, `[07] Policy pt_BR/timezone` e `[08] Padrão visual`.
-> A aplicação contém a base do starter kit oficial Laravel 12 + React/Inertia (autenticação, dashboard e settings), a infraestrutura PostgreSQL/Redis/Horizon, o ambiente local lerd, o build com code-splitting, a suíte Pest 4, a CI, a camada de dados do domínio de reembolsos, as regras puras de validação/RF04, a Policy de solicitação, a localização pt_BR/timezone e o **núcleo backend** de validação/aplicação/fila de reembolsos.
-> O restante do fluxo (controllers/rotas HTTP, wizard, listagem, detalhes/polling e E2E) está **planejado** para as próximas issues; os diagramas abaixo distinguem o que já existe do que é o alvo arquitetural.
+> Documento atualizado até a issue `[12] Fluxo HTTP/Inertia de solicitações` (controller/rotas HTTP, wizard de 3 etapas, listagem com filtros/paginação/polling, detalhes com tentativas/reprocessamento e testes Pest/Vitest). As etapas anteriores foram entregues nas issues `[01] Infra base`, `[03] Modelo de dados`, `[05] Domínio puro`, `[07] Policy pt_BR/timezone`, `[08] Padrão visual` e `[10] Núcleo backend, Job e reprocessamento`.
+> A aplicação contém a base do starter kit oficial Laravel 12 + React/Inertia (autenticação, dashboard e settings), a infraestrutura PostgreSQL/Redis/Horizon, o ambiente local lerd, o build com code-splitting, a suíte Pest 4, a CI, a camada de dados do domínio de reembolsos, as regras puras de validação/RF04, a Policy de solicitação, a localização pt_BR/timezone, o **núcleo backend** de validação/aplicação/fila e o **fluxo HTTP/Inertia completo** de solicitações.
+> O restante (E2E com Pest Browser/MCP de navegador e entrega final) fica para a issue final; os diagramas abaixo distinguem o que já existe do que ainda está planejado.
 
 ## 1. Stack e decisões travadas
 
@@ -32,7 +32,7 @@
 
 ## 2. Fluxo de uma requisição web
 
-Contorno definido para as próximas issues (Controllers + rotas + páginas). Nesta base já existem a Policy de `ReimbursementRequest`, os Form Requests de validação estrutural (`SaveDraftRequest`/`SubmitRequestRequest`), as Actions (`SaveDraft`/`SubmitRequest`/`ProcessRequest`/`RetryRequest`) e o Job `ProcessReimbursementRequest` (seção 9); as rotas/controllers de reembolso ainda não foram entregues, então as rotas ativas seguem sendo as do starter kit (autenticação Fortify, dashboard e settings), no mesmo padrão Inertia (`Controller`/closure → `Inertia::render` → página React).
+Fluxo implementado na issue 12 (seção 10): rotas autenticadas/verificadas em `routes/web.php` → `ReimbursementRequestController` (métodos finos) → Form Requests (`SaveDraftRequest`/`SubmitRequestRequest`) e Policy (middleware `can:*` + `Gate::authorize`) → Actions (`SaveDraft`/`SubmitRequest`/`ProcessRequest`/`RetryRequest`) → Eloquent/PostgreSQL, com resposta Inertia (`Inertia::render`) para as páginas React do wizard, listagem e detalhes. A fila segue o fluxo da seção 3; o polling condicional nas telas consulta apenas props específicas via `router.reload`.
 
 ```mermaid
 flowchart LR
@@ -298,9 +298,9 @@ Esta issue entregou as regras puras de validação e análise de despesas (RF04)
 
 - Dependência `laravellegends/pt-br-validator:^12.0` (lock em `12.2.0`), com suporte declarado a Laravel 12; o provider `LaravelLegends\PtBrValidator\ValidatorProvider` é auto-descoberto pelo Composer e registra a regra `cpf` (e demais regras brasileiras) no validador.
 - A validação usa **somente a regra oficial da biblioteca** `LaravelLegends\PtBrValidator\Rules\Cpf`, via string `'cpf'` ou instância `new Cpf`. Não existe `App\Rules\Cpf` nem reimplementação do cálculo de dígitos verificadores.
-- A regra oficial remove caracteres não numéricos (`preg_replace('/\D/', '', ...)`) antes de calcular os dígitos, então aceita `529.982.247-25` e `52998224725`. Para impedir letras/símbolos extras (ex.: `52998224725abc`) e tipos não-string, o ponto de uso deve combinar formato estrito + regra da biblioteca:
+- A regra oficial remove caracteres não numéricos (`preg_replace('/\D/', '', ...)`) antes de calcular os dígitos, então aceita `529.982.247-25` e `52998224725` quando usada isoladamente. Nos Form Requests do wizard o formato mascarado `###.###.###-##` é obrigatório (a UI aplica a máscara durante a digitação e valida o formato antes da regra numérica); para impedir letras/símbolos extras, valores sem máscara e tipos não-string, o ponto de uso combina formato estrito + regra da biblioteca:
   ```php
-  ['bail', 'required', 'string', 'regex:/^(\d{3}\.\d{3}\.\d{3}-\d{2}|\d{11})$/D', 'cpf']
+  ['bail', 'required', 'string', 'regex:/^\d{3}\.\d{3}\.\d{3}-\d{2}$/D', 'cpf']
   ```
   O `bail` interrompe antes da regra da biblioteca quando `string`/`regex` falham, evitando que valores como array cheguem ao `preg_replace` interno da biblioteca. O modificador `D` da regex garante que uma quebra de linha final (`\n`) não seja aceita pela âncora `$` (que, sem `D`/`\z`, casa antes de um newline final). Espaços nas bordas **não** são aceitos pelo formato estrito; se o formulário permitir espaços, normalizar (`trim`) antes de validar.
 - Mensagem padrão da biblioteca preservada em pt-BR: `O campo :attribute não é um CPF válido.`
@@ -312,6 +312,7 @@ Esta issue entregou as regras puras de validação e análise de despesas (RF04)
 - Regras: valor estritamente positivo (zero/negativo reprovam), no máximo 2 casas decimais, limite máximo seguro `Money::MAX_CENTS = 100_000_000_000` centavos (`R$ 1.000.000.000,00`), folgado dentro do `bigint`. Acima do limite a mensagem é `O campo :attribute não pode ultrapassar R$ 1.000.000.000,00.`
 - Rejeita `float`, inteiro PHP, array, booleano, nulo, vazio/espaços (a regra declara `public bool $implicit = true` para também rodar em vazios), texto inválido, formato americano, mais de 2 casas e valores acima do limite. Valores com ponto de milhar sem vírgula decimal (ex.: `10.999`) são rejeitados como formato inválido para evitar ambiguidade com decimal americano de três casas; o `MoneyCast` isolado continua aceitando `1.234` como milhar.
 - Mensagens pt-BR testadas via `Validator::make`: `O campo :attribute deve estar no formato 1.234,56.`, `O campo :attribute deve ser maior que zero.` e a mensagem de limite acima.
+- Os Form Requests do wizard acrescentam, depois de `Money` (com `bail`), a exigência do formato mascarado canônico `1.234,56` (`regex:/^(?:R\$\s*)?\d{1,3}(?:\.\d{3})*,\d{2}$/D`), preservando as mensagens de zero/negativo/limite da regra `Money`; `app/Rules/Money.php` não foi alterado.
 
 ### 6.3. Domínio puro — RF04
 
@@ -356,7 +357,7 @@ app/
   Casts/MoneyCast.php       # texto BR ↔ centavos inteiros (sem float)
   Domain/                   # ExpenseAnalyzer, ExpenseVerdict, ExpenseAnalysis (RF04 puro)
   Enums/                    # RequestStatus, ExpenseCategory, ExpenseResult, RejectionReason, AttemptStatus
-  Http/Controllers/         # controllers (settings no starter kit; domínio nas próximas issues)
+  Http/Controllers/         # controllers (settings do starter kit + ReimbursementRequestController)
   Http/Middleware/          # HandleAppearance, HandleInertiaRequests
   Http/Requests/ReimbursementRequests/ # SaveDraftRequest, SubmitRequestRequest
   Http/Requests/Settings/   # Form Requests do starter kit
@@ -377,8 +378,10 @@ database/
   seeders/                  # DatabaseSeeder, DemoUserSeeder, ReimbursementRequestSeeder
 resources/
   js/app.tsx                # entrada Inertia + import.meta.glob lazy das páginas
-  js/pages/**               # páginas React (Inertia) com textos visíveis em pt-BR
-  js/components/**          # componentes shadcn/ui e shared (labels/aria em pt-BR)
+  js/pages/**               # páginas React (Inertia) em pt-BR, incluindo reimbursement-requests/{index,form,show}.tsx
+  js/components/**          # shadcn/ui e compartilhados (PageHeader, SectionCard, StatCard, StatusBadge, MoneyText, StepIndicator, EmptyState, PollingIndicator, FlashMessage)
+  js/hooks/use-conditional-polling.ts # polling condicional com pausa em document.hidden
+  js/lib/reimbursement.ts   # helpers puros de formulário/validação/formatação/moeda em centavos
   css/app.css               # Tailwind 4
 tests/
   Pest.php                  # configuração Pest (Feature/Unit estendem Tests\TestCase)
@@ -410,7 +413,7 @@ INSTALL.md / ARQUITETURA.md # documentação
 
 - **Auto-discovery**: o Laravel resolve `App\Models\ReimbursementRequest` → `App\Policies\ReimbursementRequestPolicy` pelo `Gate`, sem registro manual de Gate nem traits/Policy genérica. Confirmado em `tests/Feature/Policies/ReimbursementRequestPolicyTest.php` com `Gate::forUser($dono)->allows(...)`, `Gate::forUser($outro)->denies(...)` e `Gate::allows(...)` para convidados, cobrindo os cinco status.
 - **Sem N+1**: a verificação usa apenas o atributo `user_id` já carregado na solicitação e a chave UUID do usuário autenticado; não consulta relações.
-- **Escopo**: controllers, rotas e Form Requests de reembolso continuam nas próximas issues e deverão chamar `authorize`/`Gate`/`can` apoiados nesta Policy; nenhum endpoint de usuários/departamentos é exposto.
+- **Escopo**: as rotas de reembolso usam middleware `can:update,reimbursementRequest`/`can:submit,...`/`can:view,...`/`can:retry,...` (além de `Gate::authorize` nos controllers/actions), garantindo 403 antes de validação/IDOR; nenhum endpoint de usuários/departamentos é exposto.
 
 ### 8.2. Localização backend e timezone
 
@@ -422,7 +425,7 @@ INSTALL.md / ARQUITETURA.md # documentação
 
 ## 9. Núcleo backend do fluxo de solicitações (issue 10)
 
-Esta seção descreve o config, os Form Requests, as Actions e o Job entregues na issue 10 (sem controllers/rotas ainda).
+Esta seção descreve o config, os Form Requests, as Actions e o Job entregues na issue 10 (a integração HTTP/Inertia está na seção 10).
 
 ### 9.1. Configuração — `config/reimbursement.php`
 
@@ -435,7 +438,7 @@ Esta seção descreve o config, os Form Requests, as Actions e o Job entregues n
 
 | Request | Regras estruturais | Observações |
 | --- | --- | --- |
-| `SaveDraftRequest` | identificação obrigatória: `requester_name` string max 255, `cpf` `bail` + `required` + `string` + regex estrita `###.###.###-##`/11 dígitos + regra oficial `cpf`, `email` email max 255, `department` string max 255, `justification` string max 2000; `expenses` opcional/nulo/array; cada despesa informada completa: `category` enum `ExpenseCategory`, `description` string max 255, `spent_on` `date_format:Y-m-d`, `amount` string + regra `Money`, `receipt_number` string max 255, `notes` nullable string max 1000 | Permite rascunho sem despesas. `authorize()` retorna `true` (Policy é aplicada nas Actions/controller futuro). |
+| `SaveDraftRequest` | identificação obrigatória: `requester_name` string max 255, `cpf` `bail` + `required` + `string` + regex estrita `###.###.###-##` + regra oficial `cpf`, `email` email max 255, `department` string max 255, `justification` string max 2000; `expenses` opcional/nulo/array; cada despesa informada completa: `category` enum `ExpenseCategory`, `description` string max 255, `spent_on` `date_format:Y-m-d`, `amount` string + regra `Money` + regex de máscara `1.234,56` (R$ opcional), `receipt_number` string max 255, `notes` nullable string max 1000 | Permite rascunho sem despesas. `authorize()` retorna `true` (Policy é aplicada via middleware/controller). |
 | `SubmitRequestRequest` | mesmas regras de identificação + `expenses` obrigatório, array `min:1` e todas as despesas completas | Validação apenas estrutural: não bloqueia RF04 (valor > R$ 500,00, data futura, comprovante duplicado) — essas regras são da análise assíncrona. |
 
 - O CPF é validado no formato estrito combinado com a regra oficial da biblioteca (seção 6.1); a normalização para 11 dígitos é feita nas Actions.
@@ -482,8 +485,51 @@ Esta seção descreve o config, os Form Requests, as Actions e o Job entregues n
 - `ProcessingJobTest.php` + `RetryRequestTest.php`: fila real `database` + `queue:work database --once` cobrindo exemplo do README (135000/65000/70000, 3/1), os três motivos RF04 persistidos, idempotência, recuperação de `processing` órfão, falha simulada com 3 tentativas/backoff/`failed`/`failed_jobs`/`Log::error`, `failed()` não sobrescrevendo `processed`, retry do dono, negações e fluxo completo `failed → RetryRequest → worker → processed` preservando tentativas.
 - Estado validado na issue: **395 testes / 1499 asserções** verdes em PostgreSQL (`php artisan test`) e `vendor/bin/pint --test` verde.
 
-## 10. Fora do escopo desta issue (próximas issues)
+## 10. Fluxo HTTP/Inertia de solicitações (issue 12)
 
-- Controllers/rotas HTTP de reembolso e integração dos Form Requests/Actions nas telas (o núcleo backend e a Policy já estão prontos).
-- Wizard de 3 etapas (salvar/retomar rascunho, revisão e envio), listagem com filtros/paginação/polling, detalhes e ação de reprocessar na interface.
-- E2E com Pest Browser/MCP de navegador e demais testes de frontend/IDOR/concorrência HTTP.
+### 10.1. Rotas e controller
+
+Todas as rotas ficam em `routes/web.php` dentro de `middleware(['auth', 'verified'])`, usam bind implícito por UUID (`{reimbursementRequest}` resolve `uuid`, nunca `id`) com `->whereUuid('reimbursementRequest')` em todas as rotas dinâmicas (valores não-UUID retornam 404 sem chegar à consulta PostgreSQL) e `ReimbursementRequestController` fino (sem Repository/DTO/Services cerimoniais):
+
+| Método | URI | Nome | Ação | Autorização | Redirecionamento/flash |
+| --- | --- | --- | --- | --- | --- |
+| GET | `/reimbursement-requests` | `reimbursement-requests.index` | `index` | somente `user()->reimbursementRequests()` | — (Inertia `reimbursement-requests/index`) |
+| GET | `/reimbursement-requests/create` | `reimbursement-requests.create` | `create` | `auth`+`verified` | — (Inertia `reimbursement-requests/form`, defaults do usuário) |
+| POST | `/reimbursement-requests` | `reimbursement-requests.store` | `store` | `SaveDraftRequest` + `SaveDraft` | `reimbursement-requests.edit` + `status` “Rascunho salvo com sucesso.” |
+| GET | `/reimbursement-requests/{reimbursementRequest}/edit` | `reimbursement-requests.edit` | `edit` | `can:update` (dono+rascunho) | 403 para não-dono/não-rascunho |
+| PUT | `/reimbursement-requests/{reimbursementRequest}` | `reimbursement-requests.update` | `update` | `can:update` + `SaveDraftRequest` + `SaveDraft` | `reimbursement-requests.edit` + `status` “Rascunho atualizado com sucesso.” |
+| POST | `/reimbursement-requests/{reimbursementRequest}/submit` | `reimbursement-requests.submit` | `submit` | `can:submit` + `SubmitRequestRequest` + `SubmitRequest` | `reimbursement-requests.show` + `status` “Solicitação enviada para processamento.” |
+| GET | `/reimbursement-requests/{reimbursementRequest}` | `reimbursement-requests.show` | `show` | `can:view` (dono) | — (Inertia `reimbursement-requests/show`) |
+| POST | `/reimbursement-requests/{reimbursementRequest}/retry` | `reimbursement-requests.retry` | `retry` | `can:retry` (dono+`failed`) + `RetryRequest` | `reimbursement-requests.show` + `status` “Solicitação reenviada para processamento.” |
+
+- **Ordem de rotas**: `create` é registrada antes de `{reimbursementRequest}` para não ser capturada como UUID. UUIDs inexistentes/inválidos retornam 404; não-dono ou status incompatível retornam 403 (página de erro Inertia).
+- **Validação**: server-side sempre via Form Requests existentes (sem duplicar regras), com erros 422/redirecionamento back e mensagens pt-BR de `lang/pt_BR/validation.php` + `attributes()`; filtros de listagem validam `status` (enum `RequestStatus`) e `from`/`to` (`date_format:Y-m-d`) sobre `created_at`.
+- **Flash messages**: `HandleInertiaRequests` compartilha `flash.status`/`flash.error` via `session()->pull()` (consumo explícito apenas quando a resposta Inertia é renderizada; redirects preservam o flash); o frontend exibe `FlashMessage` (Alert success/destructive) e `retry`/ações de erro usam feedback local amigável. O polling parcial das telas de reembolso inclui `flash` no `only` para não manter mensagem obsoleta após o reload.
+- **Props seguras e explícitas** (sem `id` numérico, sem `cpf`/e-mail/dados de terceiros na listagem; nunca dados de outro usuário):
+  - listagem: `requests` paginado (10 por página, `withQueryString()`), ordenado por `created_at desc` e `id desc` (desempate estável pela coluna interna, que continua oculta nas props), cada item com `uuid`, `protocol`, `status`/`status_label`, `total_requested_cents`, `created_at`/`processed_at` ISO, `expenses_count`; `filters` (`status`/`from`/`to`); `statusOptions`;
+  - formulário: `mode` (`create`/`edit`), `request` rascunho (identificação, `cpf` normalizado, despesas com `amount` BR e `amount_cents`, categoria/labels) ou `null`, `defaults` (nome/e-mail do usuário), `categoryOptions`, `amountLimitLabel` derivado de `ExpenseAnalyzer::AMOUNT_LIMIT_CENTS`/`MoneyCast` (limite RF04 exibido no wizard sem hardcode);
+  - detalhes: identificação, totais/contagens em centavos, `can` (`update`/`submit`/`retry`), despesas com `result`/`result_label`/`rejection_reasons` (value/label) e `amount_cents`, `processingAttempts` ordenadas por `attempt` com status/label/datas e `error` sanitizado (mensagem genérica quando há falha técnica; SQL/caminhos/configuração permanecem apenas no banco/logs); datas em ISO (formatadas em pt-BR no frontend, fuso `America/Sao_Paulo`).
+- **Verificação de e-mail**: as rotas de reembolso ficam no grupo `middleware(['auth', 'verified'])` como no starter kit; o model `User` permanece sem `MustVerifyEmail` (comportamento original de `verified`/perfil/settings preservado) e contas demo do seeder são verificadas.
+- **Máscaras e formatos obrigatórios**: CPF com máscara `000.000.000-00` durante a digitação e exigido no client/server (backend só aceita mascarado; Actions normalizam e persistem 11 dígitos); valor com `formatCurrencyInput` sempre em `1.234,56` (2 casas), formato canônico exigido no client e via regex após `Money` no backend; data da despesa como texto mascarado `dd/mm/aaaa` validado como data real (incluindo bissexto), convertido para ISO `Y-m-d` no payload e persistido em `Y-m-d` (`date_format:Y-m-d` no backend); campos livres (nome, e-mail, departamento, justificativa, descrição, comprovante, observações) não recebem máscara. Valores RF04 (acima de R$ 500,00, data futura, comprovante repetido) são aceitos no submit e analisados só no worker.
+- **Limite monetário**: `parseBrlToCents` no frontend converte qualquer valor seguro em centavos inteiros sem aplicar o teto de R$ 1.000.000.000,00; o limite e a mensagem pt-BR ficam na regra `Money` do backend via FormRequest. `amountLimitLabel` (R$ 500,00) é apenas o aviso do RF04 na análise assíncrona.
+
+### 10.2. Telas React/Inertia e polling
+
+- **Wizard 3 etapas** (`pages/reimbursement-requests/form.tsx`, compartilhada por create/edit): `StepIndicator` horizontal/compact, etapas Identificação/Despesas/Revisão; asterisco vermelho `aria-hidden` nos campos obrigatórios com nota “* Campos obrigatórios” (Observações permanece “(opcional)”); máscaras durante a digitação para CPF (`000.000.000-00`), valor (`0,00` → `1.234,56`, centavos inteiros, com prefixo visual `R$` agrupado ao input) e data (`dd/mm/aaaa`, convertida para `Y-m-d` no payload e exibida mascarada na revisão, com botão de calendário agrupado que abre o seletor nativo via `input[type=date]` auxiliar/`showPicker()` com fallback de foco/click), com dados retomados formatados; despesas dinâmicas (adicionar/remover/editar), total ao vivo em centavos (`MoneyText`, parser BR sem float), validação client-side real de datas (incluindo bissexto) e formatos por escopo/etapa considerando também erros server-side do escopo + exibição inline (`InputError`/`aria-invalid`/`aria-describedby`), preservação de dados entre etapas e em erro, limpeza dos erros server-side de `expenses.*` quando a lista de linhas não vazias muda (sem desalinhar índices), erro geral de ação visível em `Alert` (`status`/`message`/fallback), bloqueio de navegação/edição durante envio (`processing = form.processing || chainedSubmitting`), salvar rascunho (POST/PUT), revisão com “Editar”, diálogo de confirmação e envio sem duplicidade (botões desabilitados/`aria-busy`/guarda de processamento; no create o envio salva o rascunho e chama `submit` mantendo `chainedSubmitting` até o segundo post terminar; no edit chama `submit` diretamente).
+- **Listagem** (`pages/reimbursement-requests/index.tsx`): filtros de situação/período com aplicar/limpar preservando query string, tabela semântica no desktop e cards no mobile, protocolo/data/total/situação/conclusão/link de detalhes, paginação com `from`/`to`/total, `EmptyState` com CTA “Nova solicitação”.
+- **Detalhes** (`pages/reimbursement-requests/show.tsx`): cabeçalho com protocolo/status/ações (voltar, editar rascunho quando `can.update`, reprocessar quando `can.retry` com diálogo de confirmação/estado/feedback), 4 `StatCard` com `MoneyText`, despesas com categoria/descrição/data/valor/comprovante/observações/`ExpenseVerdictBadge`/motivos de reprovação em destaque, cards “Solicitante” e “Processamento” (datas e histórico de tentativas com status pt-BR e mensagem sanitizada de erro técnico em bloco monoespaçado; detalhes brutos não vão ao frontend), alertas para rascunho/pendente/falha e estados vazios amigáveis.
+- **Polling condicional**: hook `useConditionalPolling` (5 s) ativo somente quando há solicitação `pending`/`processing` na lista ou nos detalhes; usa `router.reload({ only: ['requests', 'flash'] })` / `['request', 'flash']` (sem recarregar a página inteira), chave estável para `only` e trava de visita em andamento (`inFlight` via `useRef`, liberada apenas por `onFinish`/`onError`/`onCancel`, sem reset no cleanup do efeito) para não sobrepor requisições em conexão lenta; pausa quando `document.hidden` via `visibilitychange`, para automaticamente ao não haver pendências, limpa `lastUpdatedAt` ao pausar/parar e só marca “Atualizado agora” no `onSuccess` se o polling ainda estiver ativo/visível; `PollingIndicator` exibe o estado/atualização.
+- **Navegação**: item “Solicitações” na sidebar/header apontando para `reimbursement-requests.index`, com estado ativo também nas rotas filhas (`isCurrentOrParentUrl` apenas para rotas `/reimbursement-requests*`); “Painel”/`/dashboard` usa correspondência exata (`isCurrentUrl`), preservando `aria-current="page"`; CTA “Nova solicitação”/“Ver solicitações” no painel.
+- **Decisões mantidas**: o reload parcial da listagem re-renderiza com `requests` e recalcula `hasPending` no cliente; `lastUpdatedAt` é limpo ao pausar/parar para não exibir “Atualizado agora” obsoleto; o fluxo create→submit do wizard usa o redirect para edit e `onSuccess(page.props.request.uuid)` para chamar `submit` sem duplicidade.
+- **Design system**: reutiliza `PageHeader`, `SectionCard`, `StatCard`, `StatusBadge`, `ExpenseVerdictBadge`, `MoneyText`, `StepIndicator`, `EmptyState`, `PollingIndicator`, primitives shadcn/ui e tokens existentes (dark padrão, pt-BR, mobile, foco visível, alvos de toque ≥44 px no mobile, `aria-live` para total/erros/status, redução de movimento dos spinners/pulsos); Wayfinder gerado no build (`@/routes/reimbursement-requests`), sem novas libs de UI/estado/i18n.
+
+### 10.3. Testes da issue 12
+
+- `tests/Feature/ReimbursementRequests/HttpFlowTest.php`: convidado (rotas `auth`), isolamento/ordenação estável e filtros/paginação/query string/props sem `id`, create/edit props (incluindo `amountLimitLabel`), store/update/submit com validações pt-BR/redirects/flash, negações de não-dono/não-rascunho sem alteração, aceite de despesas RF04 no submit, show com resultados/motivos/tentativas/erro sanitizado/IDOR/404, retry dono+failed e negações, duplicidade sem segundo Job, dispatch verificado com `Queue::fake()`/`Queue::assertPushed`, e fluxo HTTP real `submit → worker → failed → retry → worker → processed`.
+- Vitest: `resources/js/lib/__tests__/reimbursement.test.ts` (parser monetário em centavos, CPF/identificação, despesas/total/payload, datas pt-BR), `resources/js/hooks/__tests__/use-conditional-polling.test.tsx` (pausa/remoção/condição ativa, inFlight, conclusão após desativar/ocultar), `resources/js/hooks/__tests__/use-current-url.test.ts` (item ativo exato vs. pai em reembolsos) e `resources/js/components/__tests__/flash-message.test.tsx`; suíte existente permanece verde.
+- Estado validado: **435 testes / 2175 asserções** (Pest, PostgreSQL `testing`) e **163 testes** Vitest verdes; `pint --test`, `tsc`, `eslint`, `prettier`, `vite build` e `build:ssr` verdes.
+
+## 11. Fora do escopo desta issue (próxima issue)
+
+- E2E com Pest Browser/MCP de navegador (fluxos principais, smoke visual) e validação final de entrega.
+- Revisão OCR final e comentários/checkboxes no GitHub (executados pela sessão responsável fora deste agente).

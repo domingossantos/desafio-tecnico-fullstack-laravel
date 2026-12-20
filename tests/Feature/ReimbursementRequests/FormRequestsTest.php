@@ -31,7 +31,7 @@ function frExpense(array $overrides = []): array
 
 function frValidate(FormRequest $request, array $data): LaravelValidator
 {
-    return Validator::make($data, $request->rules(), [], $request->attributes());
+    return Validator::make($data, $request->rules(), $request->messages(), $request->attributes());
 }
 
 test('Form Requests autorizam por padrão e expõem rules testáveis', function () {
@@ -46,10 +46,10 @@ test('Form Requests autorizam por padrão e expõem rules testáveis', function 
 
 dataset('payloads válidos de rascunho', [
     'sem despesas' => [frIdentification()],
-    'cpf sem máscara' => [frIdentification(['cpf' => '52998224725'])],
     'despesas vazias' => [frIdentification(['expenses' => []])],
     'despesas nulas' => [frIdentification(['expenses' => null])],
     'com despesa completa' => [frIdentification(['expenses' => [frExpense()]])],
+    'com despesa com prefixo R$' => [frIdentification(['expenses' => [frExpense(['amount' => 'R$ 150,00'])]])],
     'com despesa sem observações' => [frIdentification(['expenses' => [frExpense(['notes' => null])]])],
 ]);
 
@@ -95,6 +95,7 @@ test('SaveDraftRequest rejeita CPF inválido com mensagem pt-BR', function (mixe
 })->with([
     'dígito verificador inválido' => ['529.982.247-24', 'O campo CPF não é um CPF válido.'],
     'sequência repetida' => ['111.111.111-11', 'O campo CPF não é um CPF válido.'],
+    'cpf sem máscara' => ['52998224725', 'O formato do campo CPF é inválido.'],
     'letras após os dígitos' => ['52998224725abc', 'O formato do campo CPF é inválido.'],
     'espaços nas bordas' => [' 529.982.247-25 ', 'O formato do campo CPF é inválido.'],
     'separador inválido' => ['529.982.247/25', 'O formato do campo CPF é inválido.'],
@@ -120,6 +121,9 @@ test('SaveDraftRequest exige despesa completa e válida quando informada', funct
     'valor zero' => [['amount' => '0,00'], 'expenses.0.amount', 'O campo valor deve ser maior que zero.'],
     'valor negativo' => [['amount' => '-10,00'], 'expenses.0.amount', 'O campo valor deve ser maior que zero.'],
     'valor formato americano' => [['amount' => '1,234.56'], 'expenses.0.amount', 'O campo valor deve estar no formato 1.234,56.'],
+    'valor sem máscara inteiro' => [['amount' => '150'], 'expenses.0.amount', 'O campo valor deve estar no formato 1.234,56.'],
+    'valor sem máscara sem milhar' => [['amount' => '1234'], 'expenses.0.amount', 'O campo valor deve estar no formato 1.234,56.'],
+    'valor sem duas casas decimais' => [['amount' => '150,5'], 'expenses.0.amount', 'O campo valor deve estar no formato 1.234,56.'],
     'valor acima do limite' => [['amount' => '1.000.000.000,01'], 'expenses.0.amount', 'O campo valor não pode ultrapassar R$ 1.000.000.000,00.'],
     'valor vazio' => [['amount' => ''], 'expenses.0.amount', 'O campo valor é obrigatório.'],
     'valor ausente' => [['amount' => null], 'expenses.0.amount', 'O campo valor é obrigatório.'],
@@ -178,6 +182,7 @@ test('SubmitRequestRequest exige todos os campos obrigatórios de cada despesa',
     'data em formato inválido' => [['spent_on' => '2026-12-10 10:00:00'], 'expenses.0.spent_on', 'O campo data da despesa deve corresponder ao formato Y-m-d.'],
     'valor ausente' => [['amount' => null], 'expenses.0.amount', 'O campo valor é obrigatório.'],
     'valor inválido' => [['amount' => 'abc'], 'expenses.0.amount', 'O campo valor deve estar no formato 1.234,56.'],
+    'valor sem máscara' => [['amount' => '150'], 'expenses.0.amount', 'O campo valor deve estar no formato 1.234,56.'],
     'comprovante ausente' => [['receipt_number' => null], 'expenses.0.receipt_number', 'O campo número do comprovante é obrigatório.'],
 ]);
 
