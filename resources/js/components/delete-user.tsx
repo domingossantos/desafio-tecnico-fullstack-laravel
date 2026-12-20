@@ -21,15 +21,15 @@ export default function DeleteUser() {
 
     return (
         <SectionCard
-            title="Delete account"
-            description="Delete your account and all of its resources"
+            title="Excluir conta"
+            description="Exclua sua conta e todos os recursos associados"
             contentClassName="space-y-4"
         >
             <div className="space-y-4 rounded-xl border border-destructive-border bg-destructive-soft p-4 text-destructive-soft-foreground">
                 <div className="relative space-y-0.5">
-                    <p className="text-[13px] font-semibold">Warning</p>
+                    <p className="text-[13px] font-semibold">Aviso</p>
                     <p className="text-[13px] leading-[1.5] opacity-85">
-                        Please proceed with caution, this cannot be undone.
+                        Prossiga com cuidado; esta ação não pode ser desfeita.
                     </p>
                 </div>
 
@@ -39,18 +39,18 @@ export default function DeleteUser() {
                             variant="destructive"
                             data-test="delete-user-button"
                         >
-                            Delete account
+                            Excluir conta
                         </Button>
                     </DialogTrigger>
                     <DialogContent>
                         <DialogTitle>
-                            Are you sure you want to delete your account?
+                            Tem certeza de que deseja excluir sua conta?
                         </DialogTitle>
                         <DialogDescription>
-                            Once your account is deleted, all of its resources
-                            and data will also be permanently deleted. Please
-                            enter your password to confirm you would like to
-                            permanently delete your account.
+                            Quando sua conta for excluída, todos os recursos e
+                            dados associados também serão excluídos
+                            permanentemente. Digite sua senha para confirmar que
+                            deseja excluir sua conta permanentemente.
                         </DialogDescription>
 
                         <Form
@@ -69,14 +69,14 @@ export default function DeleteUser() {
                                             htmlFor="password"
                                             className="sr-only"
                                         >
-                                            Password
+                                            Senha
                                         </Label>
 
                                         <PasswordInput
                                             id="password"
                                             name="password"
                                             ref={passwordInput}
-                                            placeholder="Password"
+                                            placeholder="Senha"
                                             autoComplete="current-password"
                                             aria-invalid={
                                                 errors.password
@@ -104,7 +104,7 @@ export default function DeleteUser() {
                                                     resetAndClearErrors()
                                                 }
                                             >
-                                                Cancel
+                                                Cancelar
                                             </Button>
                                         </DialogClose>
 
@@ -117,7 +117,7 @@ export default function DeleteUser() {
                                                 type="submit"
                                                 data-test="confirm-delete-user-button"
                                             >
-                                                Delete account
+                                                Excluir conta
                                             </button>
                                         </Button>
                                     </DialogFooter>

@@ -25,7 +25,7 @@ type Props = {
 
 const breadcrumbs: BreadcrumbItem[] = [
     {
-        title: 'Security settings',
+        title: 'Configurações de segurança',
         href: edit(),
     },
 ];
@@ -52,15 +52,15 @@ export default function Security({
 
     return (
         <AppLayout breadcrumbs={breadcrumbs}>
-            <Head title="Security settings" />
+            <Head title="Configurações de segurança" />
 
-            <h1 className="sr-only">Security settings</h1>
+            <h1 className="sr-only">Configurações de segurança</h1>
 
             <SettingsLayout>
                 <div className="space-y-6">
                     <SectionCard
-                        title="Update password"
-                        description="Ensure your account is using a long, random password to stay secure"
+                        title="Atualizar senha"
+                        description="Garanta que sua conta use uma senha longa e aleatória para se manter segura"
                     >
                         <Form
                             {...SecurityController.update.form()}
@@ -88,7 +88,7 @@ export default function Security({
                                 <>
                                     <div className="grid gap-1.5">
                                         <Label htmlFor="current_password">
-                                            Current password
+                                            Senha atual
                                         </Label>
 
                                         <PasswordInput
@@ -97,7 +97,7 @@ export default function Security({
                                             name="current_password"
                                             className="block w-full"
                                             autoComplete="current-password"
-                                            placeholder="Current password"
+                                            placeholder="Senha atual"
                                             aria-invalid={
                                                 errors.current_password
                                                     ? true
@@ -118,7 +118,7 @@ export default function Security({
 
                                     <div className="grid gap-1.5">
                                         <Label htmlFor="password">
-                                            New password
+                                            Nova senha
                                         </Label>
 
                                         <PasswordInput
@@ -127,7 +127,7 @@ export default function Security({
                                             name="password"
                                             className="block w-full"
                                             autoComplete="new-password"
-                                            placeholder="New password"
+                                            placeholder="Nova senha"
                                             aria-invalid={
                                                 errors.password
                                                     ? true
@@ -148,7 +148,7 @@ export default function Security({
 
                                     <div className="grid gap-1.5">
                                         <Label htmlFor="password_confirmation">
-                                            Confirm password
+                                            Confirmar senha
                                         </Label>
 
                                         <PasswordInput
@@ -156,7 +156,7 @@ export default function Security({
                                             name="password_confirmation"
                                             className="block w-full"
                                             autoComplete="new-password"
-                                            placeholder="Confirm password"
+                                            placeholder="Confirmar senha"
                                             aria-invalid={
                                                 errors.password_confirmation
                                                     ? true
@@ -183,7 +183,7 @@ export default function Security({
                                             aria-busy={processing}
                                             data-test="update-password-button"
                                         >
-                                            Save password
+                                            Salvar senha
                                         </Button>
 
                                         <Transition
@@ -194,7 +194,7 @@ export default function Security({
                                             leaveTo="opacity-0"
                                         >
                                             <p className="text-[13px] text-muted-foreground">
-                                                Saved
+                                                Salvo
                                             </p>
                                         </Transition>
                                     </div>
@@ -205,17 +205,17 @@ export default function Security({
 
                     {canManageTwoFactor && (
                         <SectionCard
-                            title="Two-factor authentication"
-                            description="Manage your two-factor authentication settings"
+                            title="Autenticação em dois fatores"
+                            description="Gerencie as configurações de autenticação em dois fatores"
                             contentClassName="space-y-4"
                         >
                             {twoFactorEnabled ? (
                                 <div className="flex flex-col items-start justify-start space-y-4">
                                     <p className="text-[13px] leading-[1.5] text-muted-foreground">
-                                        You will be prompted for a secure,
-                                        random pin during login, which you can
-                                        retrieve from the TOTP-supported
-                                        application on your phone.
+                                        Você será solicitado a informar um PIN
+                                        seguro e aleatório durante o login, que
+                                        pode ser obtido no aplicativo compatível
+                                        com TOTP no seu celular.
                                     </p>
 
                                     <div className="relative inline">
@@ -227,7 +227,7 @@ export default function Security({
                                                     disabled={processing}
                                                     aria-busy={processing}
                                                 >
-                                                    Disable 2FA
+                                                    Desativar 2FA
                                                 </Button>
                                             )}
                                         </Form>
@@ -242,11 +242,11 @@ export default function Security({
                             ) : (
                                 <div className="flex flex-col items-start justify-start space-y-4">
                                     <p className="text-[13px] leading-[1.5] text-muted-foreground">
-                                        When you enable two-factor
-                                        authentication, you will be prompted for
-                                        a secure pin during login. This pin can
-                                        be retrieved from a TOTP-supported
-                                        application on your phone.
+                                        Quando você ativar a autenticação em
+                                        dois fatores, será solicitado um PIN
+                                        seguro durante o login. Esse PIN pode
+                                        ser obtido em um aplicativo compatível
+                                        com TOTP no seu celular.
                                     </p>
 
                                     <div>
@@ -257,7 +257,7 @@ export default function Security({
                                                 }
                                             >
                                                 <ShieldCheck aria-hidden="true" />
-                                                Continue setup
+                                                Continuar configuração
                                             </Button>
                                         ) : (
                                             <Form
@@ -272,7 +272,7 @@ export default function Security({
                                                         disabled={processing}
                                                         aria-busy={processing}
                                                     >
-                                                        Enable 2FA
+                                                        Ativar 2FA
                                                     </Button>
                                                 )}
                                             </Form>

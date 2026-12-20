@@ -10,7 +10,7 @@ describe('PasswordInput', () => {
         render(<PasswordInput aria-label="Senha" />);
 
         const input = screen.getByLabelText('Senha');
-        const toggle = screen.getByRole('button', { name: 'Show password' });
+        const toggle = screen.getByRole('button', { name: 'Mostrar senha' });
 
         expect(input).toHaveAttribute('type', 'password');
         expect(toggle).toHaveAttribute('aria-pressed', 'false');
@@ -19,7 +19,7 @@ describe('PasswordInput', () => {
 
         expect(input).toHaveAttribute('type', 'text');
         expect(toggle).toHaveAttribute('aria-pressed', 'true');
-        expect(toggle).toHaveAccessibleName('Show password');
+        expect(toggle).toHaveAccessibleName('Mostrar senha');
 
         await user.click(toggle);
 

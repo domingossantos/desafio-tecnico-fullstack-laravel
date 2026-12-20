@@ -6,7 +6,7 @@ function Spinner({ className, ...props }: React.ComponentProps<'svg'>) {
     return (
         <LoaderCircle
             role="status"
-            aria-label="Loading"
+            aria-label="Carregando"
             className={cn(
                 'size-4 shrink-0 animate-spin motion-reduce:animate-none',
                 className,

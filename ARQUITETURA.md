@@ -1,8 +1,8 @@
 # ARQUITETURA.md — Sistema de Solicitação e Processamento de Reembolsos
 
-> Documento atualizado até a issue `[05] Domínio puro: CPF (pt-br-validator), Money e ExpenseAnalyzer (RF04)` (validação de CPF via biblioteca, regra `Money`, `ExpenseVerdict`, `ExpenseAnalysis` e `ExpenseAnalyzer`). A base original foi entregue na issue `[01] Infra base` e a camada de dados na issue `[03] Modelo de dados`.
-> A aplicação contém a base do starter kit oficial Laravel 12 + React/Inertia (autenticação, dashboard e settings), a infraestrutura PostgreSQL/Redis/Horizon, o ambiente local lerd, o build com code-splitting, a suíte Pest 4, a CI, a camada de dados do domínio de reembolsos e as regras puras de validação/RF04.
-> O restante do fluxo de domínio (Actions, Policy, wizard, listagem, detalhes, job/worker e RF01–RF07) está **planejado** e será implementado nas próximas issues; os diagramas abaixo distinguem o que já existe do que é o alvo arquitetural.
+> Documento atualizado até a issue `[07] Policy de ReimbursementRequest e localização pt_BR` (autorização por dono × status, defaults de locale/timezone e traduções Laravel/Fortify e do frontend). A base original foi entregue nas issues `[01] Infra base`, `[03] Modelo de dados`, `[05] Domínio puro` e `[08] Padrão visual`.
+> A aplicação contém a base do starter kit oficial Laravel 12 + React/Inertia (autenticação, dashboard e settings), a infraestrutura PostgreSQL/Redis/Horizon, o ambiente local lerd, o build com code-splitting, a suíte Pest 4, a CI, a camada de dados do domínio de reembolsos, as regras puras de validação/RF04, a Policy de solicitação e a localização pt_BR/timezone com os textos visíveis em português.
+> O restante do fluxo de domínio (Actions, Form Requests/controllers/rotas de reembolso, wizard, listagem, detalhes, job/worker e RF01–RF07) está **planejado** e será implementado nas próximas issues; os diagramas abaixo distinguem o que já existe do que é o alvo arquitetural.
 
 ## 1. Stack e decisões travadas
 
@@ -32,7 +32,7 @@
 
 ## 2. Fluxo de uma requisição web
 
-Contorno definido para as próximas issues (Controllers + Form Requests + Policy + Actions). Nesta issue existem apenas as rotas do starter kit (autenticação Fortify, dashboard e settings), que seguem o mesmo padrão Inertia (`Controller`/closure → `Inertia::render` → página React).
+Contorno definido para as próximas issues (Controllers + Form Requests + Actions de reembolso). Nesta issue existem apenas as rotas do starter kit (autenticação Fortify, dashboard e settings), que seguem o mesmo padrão Inertia (`Controller`/closure → `Inertia::render` → página React), além da Policy de `ReimbursementRequest` já pronta (seção 8).
 
 ```mermaid
 flowchart LR
@@ -291,7 +291,7 @@ Todos os enums são backed strings em `app/Enums` com valores estáveis em ingl�
 
 ## 6. Regras puras e validação (issue 05)
 
-Esta issue entrega as regras puras de validação e análise de despesas (RF04), sem acesso ao banco, sem efeitos colaterais e sem `float`. Actions, Policy, Form Requests do wizard, Job/Horizon e telas permanecem nas próximas issues.
+Esta issue entregou as regras puras de validação e análise de despesas (RF04), sem acesso ao banco, sem efeitos colaterais e sem `float`. As Actions, Form Requests do wizard, Job/Horizon e telas permanecem nas próximas issues; a Policy de `ReimbursementRequest` foi entregue na issue 07 (seção 8).
 
 ### 6.1. Validação de CPF com `laravellegends/pt-br-validator`
 
@@ -358,18 +358,22 @@ app/
   Http/Middleware/          # HandleAppearance, HandleInertiaRequests
   Http/Requests/Settings/   # Form Requests do starter kit
   Models/                   # User, ReimbursementRequest, Expense, ProcessingAttempt (HasUuids)
+  Policies/                 # ReimbursementRequestPolicy (view/update/submit/retry por dono × status)
   Providers/                # App, Fortify e Horizon
   Rules/Money.php           # regra de valor monetário brasileiro positivo (reutiliza MoneyCast::parse)
 config/
+  app.php                   # defaults pt_BR/en/pt_BR e timezone America/Sao_Paulo via env
   horizon.php               # configuração publicada do Horizon
+lang/
+  pt_BR/                    # auth, passwords, pagination, validation e attributes em pt-BR
 database/
   factories/                # User, ReimbursementRequest, Expense, ProcessingAttempt
   migrations/               # base do starter kit (users/sessions ajustados) + domínio (requests, expenses, attempts)
   seeders/                  # DatabaseSeeder, DemoUserSeeder, ReimbursementRequestSeeder
 resources/
   js/app.tsx                # entrada Inertia + import.meta.glob lazy das páginas
-  js/pages/**               # páginas React (Inertia)
-  js/components/**          # componentes shadcn/ui e shared
+  js/pages/**               # páginas React (Inertia) com textos visíveis em pt-BR
+  js/components/**          # componentes shadcn/ui e shared (labels/aria em pt-BR)
   css/app.css               # Tailwind 4
 tests/
   Pest.php                  # configuração Pest (Feature/Unit estendem Tests\TestCase)
@@ -377,15 +381,42 @@ tests/
   Unit/                     # Example, EnumsTest, MoneyCastTest, CpfValidationTest, MoneyTest
   Unit/Domain/              # ExpenseAnalyzerTest
   Feature/                  # suíte base, Database/ConstraintsTest, Models/ModelsTest, ReimbursementRequestSeederTest
+  Feature/Policies/         # ReimbursementRequestPolicyTest (matriz dono × status)
+  Feature/LocalizationTest.php # defaults pt_BR/timezone, validador e fluxos Fortify
 .github/workflows/tests.yml # CI (PostgreSQL 18, PHP 8.4, Node 22)
 compose.yaml                # Sail: app, horizon, pgsql 18, redis + healthchecks
 .lerd.yaml                  # site local lerd (reembolsos.test, PHP 8.4, Node 22)
 INSTALL.md / ARQUITETURA.md # documentação
 ```
 
-## 8. Fora do escopo desta issue (próximas issues)
+## 8. Autorização (Policy) e localização pt_BR (issue 07)
 
-- Actions (`SaveDraft`, `SubmitRequest`, `ProcessRequest`, `RetryRequest`), Policy de reembolso, Form Requests do wizard e controllers/rotas de negócio.
+### 8.1. `ReimbursementRequestPolicy`
+
+`app/Policies/ReimbursementRequestPolicy.php` autoriza `App\Models\ReimbursementRequest` com exatamente quatro habilidades explícitas, comparando o dono pelo UUID (`$request->user_id === $user->getKey()`) e o status castado para `RequestStatus`:
+
+| Habilidade | Dono `draft` | Dono `pending` | Dono `processing` | Dono `processed` | Dono `failed` | Outro usuário (qualquer status) | Convidado |
+| --- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| `view` | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ | ❌ |
+| `update` | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| `submit` | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| `retry` | ❌ | ❌ | ❌ | ❌ | ✅ | ❌ | ❌ |
+
+- **Auto-discovery**: o Laravel resolve `App\Models\ReimbursementRequest` → `App\Policies\ReimbursementRequestPolicy` pelo `Gate`, sem registro manual de Gate nem traits/Policy genérica. Confirmado em `tests/Feature/Policies/ReimbursementRequestPolicyTest.php` com `Gate::forUser($dono)->allows(...)`, `Gate::forUser($outro)->denies(...)` e `Gate::allows(...)` para convidados, cobrindo os cinco status.
+- **Sem N+1**: a verificação usa apenas o atributo `user_id` já carregado na solicitação e a chave UUID do usuário autenticado; não consulta relações.
+- **Escopo**: controllers, rotas e Form Requests de reembolso continuam nas próximas issues e deverão chamar `authorize`/`Gate`/`can` apoiados nesta Policy; nenhum endpoint de usuários/departamentos é exposto.
+
+### 8.2. Localização backend e timezone
+
+- `config/app.php` mantém overrides por `.env` com defaults pt-BR: `APP_LOCALE` → `pt_BR`, `APP_FALLBACK_LOCALE` → `en`, `APP_FAKER_LOCALE` → `pt_BR` e `APP_TIMEZONE` → `America/Sao_Paulo`. O `.env.example` já trazia os valores e não foi alterado; o `.env` local continua não versionado.
+- `lang/pt_BR/` contém `auth.php` (`failed`, `password`, `throttle`), `passwords.php` (`reset`, `sent`, `throttled`, `token`, `user`), `pagination.php` (`previous`, `next`) e `validation.php` completo para as regras do Laravel 12 (incluindo `password.*` e regras de tamanho/array/arquivo), com `custom` vazio e `attributes` pt-BR para `name`, `email`, `password`, `password_confirmation`, `current_password`, `cpf`, `requester_name`, `justification`, `department`, `expenses`, `amount`, `spent_on`, `category`, `description`, `receipt_number`, `notes`, `code`, `recovery_code` e `token`.
+- Fortify, broker de senhas, `Validator` e as regras `Cpf`/`Money` passam a produzir mensagens em pt-BR coerentes com o glossário do projeto (ex.: `O campo CPF não é um CPF válido.`, `O campo valor deve ser maior que zero.`, `Essas credenciais não correspondem aos nossos registros.`, `A confirmação do campo senha não confere.`).
+- `tests/Feature/LocalizationTest.php` cobre os defaults de locale/fallback/faker/timezone, mensagens de regras comuns/domínio e fluxos reais Fortify (login inválido, registro obrigatório/inválido/confirmação, solicitação de reset obrigatória/inválida/inexistente, token inválido, confirmação divergente e senha atual incorreta).
+- **Frontend**: os textos visíveis das telas existentes do starter kit (auth, settings, componentes compartilhados, layouts, dashboard e welcome) foram traduzidos para pt-BR literal, sem framework de i18n (aplicação de país único) e sem alterar comportamento, rotas, props, imports, estrutura ou estilos. Acessibilidade também foi traduzida (`aria-label` de aparência para `Aparência`, `Mostrar senha`, `Fechar`, `Carregando`, `Alternar barra lateral`, etc.); termos próprios/técnicos como Laravel, GitHub, React e Laracasts permanecem. Valores persistidos (`light`, `dark`, `system` em cookie/localStorage e o cookie `appearance`) não mudaram — apenas os rótulos visíveis passaram a Claro/Escuro/Sistema e o dashboard a “Painel”; as expectativas dos testes Vitest foram atualizadas mantendo todos os cenários.
+
+## 9. Fora do escopo desta issue (próximas issues)
+
+- Actions (`SaveDraft`, `SubmitRequest`, `ProcessRequest`, `RetryRequest`), Form Requests do wizard e controllers/rotas de reembolso (a Policy de `ReimbursementRequest` já está pronta na seção 8).
 - Wizard de 3 etapas (salvar/retomar rascunho, revisão e envio), listagem com filtros/paginação/polling, detalhes e ação de reprocessar.
 - Job de processamento, worker/Horizon do fluxo de reembolso, envio/retry atômicos e simulação de falha técnica (`REIMBURSEMENT_SIMULATE_FAILURE`).
 - Testes de IDOR/concorrência, testes de fila via worker real, frontend de reembolso e E2E com Pest Browser.

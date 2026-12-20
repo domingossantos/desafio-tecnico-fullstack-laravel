@@ -12,17 +12,17 @@ import type { NavItem } from '@/types';
 
 const sidebarNavItems: NavItem[] = [
     {
-        title: 'Profile',
+        title: 'Perfil',
         href: edit(),
         icon: null,
     },
     {
-        title: 'Security',
+        title: 'Segurança',
         href: editSecurity(),
         icon: null,
     },
     {
-        title: 'Appearance',
+        title: 'Aparência',
         href: editAppearance(),
         icon: null,
     },
@@ -39,15 +39,15 @@ export default function SettingsLayout({ children }: PropsWithChildren) {
     return (
         <div className="w-full">
             <Heading
-                title="Settings"
-                description="Manage your profile and account settings"
+                title="Configurações"
+                description="Gerencie seu perfil e as configurações da conta"
             />
 
             <div className="flex flex-col gap-6 lg:flex-row lg:gap-10">
                 <aside className="w-full lg:w-52 lg:shrink-0">
                     <nav
                         className="flex flex-row flex-wrap gap-1 lg:flex-col"
-                        aria-label="Settings"
+                        aria-label="Configurações"
                     >
                         {sidebarNavItems.map((item, index) => {
                             const isActive = isCurrentOrParentUrl(item.href);

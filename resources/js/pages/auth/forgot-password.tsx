@@ -13,10 +13,10 @@ import { email } from '@/routes/password';
 export default function ForgotPassword({ status }: { status?: string }) {
     return (
         <AuthLayout
-            title="Forgot password"
-            description="Enter your email to receive a password reset link"
+            title="Esqueci minha senha"
+            description="Digite seu e-mail para receber um link de redefinição de senha"
         >
-            <Head title="Forgot password" />
+            <Head title="Esqueci minha senha" />
 
             {status && (
                 <div className="mb-4 text-center text-sm font-medium text-success-soft-foreground">
@@ -29,7 +29,9 @@ export default function ForgotPassword({ status }: { status?: string }) {
                     {({ processing, errors }) => (
                         <>
                             <div className="grid gap-2">
-                                <Label htmlFor="email">Email address</Label>
+                                <Label htmlFor="email">
+                                    Endereço de e-mail
+                                </Label>
                                 <Input
                                     id="email"
                                     type="email"
@@ -66,7 +68,7 @@ export default function ForgotPassword({ status }: { status?: string }) {
                                             aria-hidden="true"
                                         />
                                     )}
-                                    Email password reset link
+                                    Enviar link de redefinição de senha
                                 </Button>
                             </div>
                         </>
@@ -74,8 +76,8 @@ export default function ForgotPassword({ status }: { status?: string }) {
                 </Form>
 
                 <div className="space-x-1 text-center text-sm text-muted-foreground">
-                    <span>Or, return to</span>
-                    <TextLink href={login()}>log in</TextLink>
+                    <span>Ou, volte para</span>
+                    <TextLink href={login()}>entrar</TextLink>
                 </div>
             </div>
         </AuthLayout>

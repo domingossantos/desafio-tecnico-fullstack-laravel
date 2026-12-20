@@ -15,7 +15,7 @@ import type { BreadcrumbItem } from '@/types';
 
 const breadcrumbs: BreadcrumbItem[] = [
     {
-        title: 'Profile settings',
+        title: 'Configurações do perfil',
         href: edit(),
     },
 ];
@@ -31,15 +31,15 @@ export default function Profile({
 
     return (
         <AppLayout breadcrumbs={breadcrumbs}>
-            <Head title="Profile settings" />
+            <Head title="Configurações do perfil" />
 
-            <h1 className="sr-only">Profile settings</h1>
+            <h1 className="sr-only">Configurações do perfil</h1>
 
             <SettingsLayout>
                 <div className="space-y-6">
                     <SectionCard
-                        title="Profile information"
-                        description="Update your name and email address"
+                        title="Informações do perfil"
+                        description="Atualize seu nome e endereço de e-mail"
                     >
                         <Form
                             {...ProfileController.update.form()}
@@ -51,7 +51,7 @@ export default function Profile({
                             {({ processing, recentlySuccessful, errors }) => (
                                 <>
                                     <div className="grid gap-1.5">
-                                        <Label htmlFor="name">Name</Label>
+                                        <Label htmlFor="name">Nome</Label>
 
                                         <Input
                                             id="name"
@@ -60,7 +60,7 @@ export default function Profile({
                                             name="name"
                                             required
                                             autoComplete="name"
-                                            placeholder="Full name"
+                                            placeholder="Nome completo"
                                             aria-invalid={
                                                 errors.name ? true : undefined
                                             }
@@ -79,7 +79,7 @@ export default function Profile({
 
                                     <div className="grid gap-1.5">
                                         <Label htmlFor="email">
-                                            Email address
+                                            Endereço de e-mail
                                         </Label>
 
                                         <Input
@@ -90,7 +90,7 @@ export default function Profile({
                                             name="email"
                                             required
                                             autoComplete="username"
-                                            placeholder="Email address"
+                                            placeholder="Endereço de e-mail"
                                             aria-invalid={
                                                 errors.email ? true : undefined
                                             }
@@ -112,24 +112,26 @@ export default function Profile({
                                             null && (
                                             <div>
                                                 <p className="text-[13px] leading-[1.5] text-muted-foreground">
-                                                    Your email address is
-                                                    unverified.{' '}
+                                                    Seu endereço de e-mail não
+                                                    foi verificado.{' '}
                                                     <Link
                                                         href={send()}
                                                         as="button"
                                                         className="rounded-sm text-primary underline decoration-primary/35 underline-offset-4 transition-colors hover:decoration-current focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
                                                     >
-                                                        Click here to resend the
-                                                        verification email.
+                                                        Clique aqui para
+                                                        reenviar o e-mail de
+                                                        verificação.
                                                     </Link>
                                                 </p>
 
                                                 {status ===
                                                     'verification-link-sent' && (
                                                     <div className="mt-2 text-[13px] font-medium text-success-soft-foreground">
-                                                        A new verification link
-                                                        has been sent to your
-                                                        email address.
+                                                        Um novo link de
+                                                        verificação foi enviado
+                                                        para o seu endereço de
+                                                        e-mail.
                                                     </div>
                                                 )}
                                             </div>
@@ -141,7 +143,7 @@ export default function Profile({
                                             aria-busy={processing}
                                             data-test="update-profile-button"
                                         >
-                                            Save
+                                            Salvar
                                         </Button>
 
                                         <Transition
@@ -152,7 +154,7 @@ export default function Profile({
                                             leaveTo="opacity-0"
                                         >
                                             <p className="text-[13px] text-muted-foreground">
-                                                Saved
+                                                Salvo
                                             </p>
                                         </Transition>
                                     </div>

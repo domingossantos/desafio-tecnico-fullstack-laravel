@@ -11,7 +11,7 @@ export default function AlertError({
     return (
         <Alert variant="destructive">
             <AlertCircleIcon aria-hidden="true" />
-            <AlertTitle>{title || 'Something went wrong.'}</AlertTitle>
+            <AlertTitle>{title || 'Algo deu errado.'}</AlertTitle>
             <AlertDescription>
                 <ul className="list-inside list-disc text-[13px]">
                     {Array.from(new Set(errors)).map((error, index) => (

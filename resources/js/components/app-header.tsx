@@ -41,7 +41,7 @@ type Props = {
 
 const mainNavItems: NavItem[] = [
     {
-        title: 'Dashboard',
+        title: 'Painel',
         href: dashboard(),
         icon: LayoutGrid,
     },
@@ -49,12 +49,12 @@ const mainNavItems: NavItem[] = [
 
 const rightNavItems: NavItem[] = [
     {
-        title: 'Repository',
+        title: 'Repositório',
         href: 'https://github.com/laravel/react-starter-kit',
         icon: Folder,
     },
     {
-        title: 'Documentation',
+        title: 'Documentação',
         href: 'https://laravel.com/docs/starter-kits#react',
         icon: BookOpen,
     },
@@ -80,7 +80,7 @@ export function AppHeader({ breadcrumbs = [] }: Props) {
                                     variant="ghost"
                                     size="icon"
                                     className="mr-2 size-10"
-                                    aria-label="Open navigation menu"
+                                    aria-label="Abrir menu de navegação"
                                 >
                                     <Menu
                                         className="size-5"
@@ -94,17 +94,18 @@ export function AppHeader({ breadcrumbs = [] }: Props) {
                             >
                                 <SheetHeader className="flex justify-start text-left">
                                     <SheetTitle className="sr-only">
-                                        Navigation menu
+                                        Menu de navegação
                                     </SheetTitle>
                                     <SheetDescription className="sr-only">
-                                        Primary and resource navigation links
+                                        Links de navegação principal e de
+                                        recursos
                                     </SheetDescription>
                                     <AppLogo tone="mint" />
                                 </SheetHeader>
                                 <div className="flex h-full flex-1 flex-col space-y-4 p-4">
                                     <div className="flex h-full flex-col justify-between text-sm">
                                         <nav
-                                            aria-label="Primary"
+                                            aria-label="Principal"
                                             className="flex flex-col space-y-1"
                                         >
                                             {mainNavItems.map((item) => (
@@ -136,7 +137,7 @@ export function AppHeader({ breadcrumbs = [] }: Props) {
                                         </nav>
 
                                         <nav
-                                            aria-label="Resources"
+                                            aria-label="Recursos"
                                             className="flex flex-col space-y-1"
                                         >
                                             {rightNavItems.map((item) => (
@@ -222,7 +223,7 @@ export function AppHeader({ breadcrumbs = [] }: Props) {
                                 variant="ghost"
                                 size="icon"
                                 className="group cursor-pointer"
-                                aria-label="Search"
+                                aria-label="Buscar"
                             >
                                 <Search
                                     className="size-5 opacity-80 group-hover:opacity-100"

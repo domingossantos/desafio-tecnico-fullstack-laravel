@@ -35,29 +35,31 @@ describe('página de configurações de aparência', () => {
         expect(
             screen.getByRole('heading', {
                 level: 1,
-                name: 'Appearance settings',
+                name: 'Configurações de aparência',
             }),
         ).toBeInTheDocument();
         expect(
             screen.getByRole('heading', {
                 level: 2,
-                name: 'Appearance settings',
+                name: 'Configurações de aparência',
             }),
         ).toBeInTheDocument();
         expect(
-            screen.getByText("Update your account's appearance settings"),
+            screen.getByText(
+                'Atualize as configurações de aparência da sua conta',
+            ),
         ).toBeInTheDocument();
         expect(
-            screen.getByRole('group', { name: 'Appearance' }),
+            screen.getByRole('group', { name: 'Aparência' }),
         ).toBeInTheDocument();
 
-        const dark = screen.getByRole('button', { name: 'Dark' });
+        const dark = screen.getByRole('button', { name: 'Escuro' });
 
         expect(dark).toHaveAttribute('aria-pressed', 'true');
 
-        await user.click(screen.getByRole('button', { name: 'Light' }));
+        await user.click(screen.getByRole('button', { name: 'Claro' }));
 
-        expect(screen.getByRole('button', { name: 'Light' })).toHaveAttribute(
+        expect(screen.getByRole('button', { name: 'Claro' })).toHaveAttribute(
             'aria-pressed',
             'true',
         );

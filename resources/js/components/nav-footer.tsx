@@ -22,7 +22,7 @@ export function NavFooter({
             className={`group-data-[collapsible=icon]:p-0 ${className || ''}`}
         >
             <SidebarGroupContent>
-                <nav aria-label="Resources">
+                <nav aria-label="Recursos">
                     <SidebarMenu className="gap-0.5">
                         {items.map((item) => (
                             <SidebarMenuItem key={item.title}>

@@ -14,7 +14,7 @@ export default function AppSidebarLayout({
                 href="#main-content"
                 className="sr-only rounded-lg bg-card px-3 py-2 text-sm font-medium text-foreground shadow-pop focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:ring-[3px] focus:ring-ring/50 focus:outline-none"
             >
-                Skip to main content
+                Pular para o conteúdo principal
             </a>
             <AppSidebar />
             <AppContent variant="sidebar" className="overflow-x-hidden">

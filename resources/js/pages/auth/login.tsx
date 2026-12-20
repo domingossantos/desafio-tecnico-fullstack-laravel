@@ -25,10 +25,10 @@ export default function Login({
 }: Props) {
     return (
         <AuthLayout
-            title="Log in to your account"
-            description="Enter your email and password below to log in"
+            title="Entrar na sua conta"
+            description="Digite seu e-mail e senha abaixo para entrar"
         >
-            <Head title="Log in" />
+            <Head title="Entrar" />
 
             <Form
                 {...store.form()}
@@ -39,7 +39,9 @@ export default function Login({
                     <>
                         <div className="grid gap-6">
                             <div className="grid gap-2">
-                                <Label htmlFor="email">Email address</Label>
+                                <Label htmlFor="email">
+                                    Endereço de e-mail
+                                </Label>
                                 <Input
                                     id="email"
                                     type="email"
@@ -64,13 +66,13 @@ export default function Login({
                             </div>
 
                             <div className="grid gap-2">
-                                <Label htmlFor="password">Password</Label>
+                                <Label htmlFor="password">Senha</Label>
                                 <PasswordInput
                                     id="password"
                                     name="password"
                                     required
                                     autoComplete="current-password"
-                                    placeholder="Password"
+                                    placeholder="Senha"
                                     aria-invalid={
                                         errors.password ? true : undefined
                                     }
@@ -89,14 +91,14 @@ export default function Login({
                                         href={request()}
                                         className="justify-self-end text-sm"
                                     >
-                                        Forgot password?
+                                        Esqueceu a senha?
                                     </TextLink>
                                 )}
                             </div>
 
                             <div className="flex items-center space-x-3">
                                 <Checkbox id="remember" name="remember" />
-                                <Label htmlFor="remember">Remember me</Label>
+                                <Label htmlFor="remember">Lembrar de mim</Label>
                             </div>
 
                             <Button
@@ -107,14 +109,16 @@ export default function Login({
                                 data-test="login-button"
                             >
                                 {processing && <Spinner />}
-                                Log in
+                                Entrar
                             </Button>
                         </div>
 
                         {canRegister && (
                             <div className="text-center text-sm text-muted-foreground">
-                                Don't have an account?{' '}
-                                <TextLink href={register()}>Sign up</TextLink>
+                                Não tem uma conta?{' '}
+                                <TextLink href={register()}>
+                                    Cadastre-se
+                                </TextLink>
                             </div>
                         )}
                     </>

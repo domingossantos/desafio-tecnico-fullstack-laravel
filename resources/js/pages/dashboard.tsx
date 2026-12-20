@@ -9,7 +9,7 @@ import type { BreadcrumbItem } from '@/types';
 
 const breadcrumbs: BreadcrumbItem[] = [
     {
-        title: 'Dashboard',
+        title: 'Painel',
         href: dashboard(),
     },
 ];
@@ -17,8 +17,8 @@ const breadcrumbs: BreadcrumbItem[] = [
 export default function Dashboard() {
     return (
         <AppLayout breadcrumbs={breadcrumbs}>
-            <Head title="Dashboard" />
-            <PageHeader title="Dashboard" />
+            <Head title="Painel" />
+            <PageHeader title="Painel" />
             <SectionCard contentClassName="py-4">
                 <EmptyState
                     icon={LayoutDashboard}

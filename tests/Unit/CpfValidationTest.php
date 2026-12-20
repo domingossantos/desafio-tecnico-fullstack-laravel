@@ -24,7 +24,7 @@ test('provider da biblioteca é auto-descoberto e a regra cpf está registrada',
     );
 
     expect($validator->fails())->toBeTrue()
-        ->and($validator->errors()->first('cpf'))->toBe('O campo cpf não é um CPF válido.');
+        ->and($validator->errors()->first('cpf'))->toBe('O campo CPF não é um CPF válido.');
 });
 
 test('regra oficial da biblioteca aceita CPF fictício válido com e sem máscara', function (string $cpf) {
@@ -44,7 +44,7 @@ test('regra oficial da biblioteca rejeita CPF com dígito inválido, tamanho inv
     );
 
     expect($validator->fails())->toBeTrue()
-        ->and($validator->errors()->first('cpf'))->toBe('O campo cpf não é um CPF válido.');
+        ->and($validator->errors()->first('cpf'))->toBe('O campo CPF não é um CPF válido.');
 })->with([
     'dígito verificador inválido' => ['529.982.247-24'],
     'tamanho curto' => ['529.982.247-2'],

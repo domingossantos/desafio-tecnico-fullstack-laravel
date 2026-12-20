@@ -8,7 +8,7 @@ import type { BreadcrumbItem } from '@/types';
 
 const breadcrumbs: BreadcrumbItem[] = [
     {
-        title: 'Appearance settings',
+        title: 'Configurações de aparência',
         href: editAppearance(),
     },
 ];
@@ -16,14 +16,14 @@ const breadcrumbs: BreadcrumbItem[] = [
 export default function Appearance() {
     return (
         <AppLayout breadcrumbs={breadcrumbs}>
-            <Head title="Appearance settings" />
+            <Head title="Configurações de aparência" />
 
-            <h1 className="sr-only">Appearance settings</h1>
+            <h1 className="sr-only">Configurações de aparência</h1>
 
             <SettingsLayout>
                 <SectionCard
-                    title="Appearance settings"
-                    description="Update your account's appearance settings"
+                    title="Configurações de aparência"
+                    description="Atualize as configurações de aparência da sua conta"
                 >
                     <AppearanceTabs />
                 </SectionCard>

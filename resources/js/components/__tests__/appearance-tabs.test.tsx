@@ -9,7 +9,7 @@ describe('AppearanceToggleTab', () => {
         vi.resetModules();
     });
 
-    it('mostra Light, Dark e System com Dark selecionado por padrão e alterna o tema', async () => {
+    it('mostra Claro, Escuro e Sistema com Escuro selecionado por padrão e alterna o tema', async () => {
         const user = userEvent.setup();
         const { initializeTheme } = await import('@/hooks/use-appearance');
         const { default: AppearanceToggleTab } =
@@ -20,12 +20,12 @@ describe('AppearanceToggleTab', () => {
         render(<AppearanceToggleTab />);
 
         expect(
-            screen.getByRole('group', { name: 'Appearance' }),
+            screen.getByRole('group', { name: 'Aparência' }),
         ).toBeInTheDocument();
 
-        const light = screen.getByRole('button', { name: 'Light' });
-        const dark = screen.getByRole('button', { name: 'Dark' });
-        const system = screen.getByRole('button', { name: 'System' });
+        const light = screen.getByRole('button', { name: 'Claro' });
+        const dark = screen.getByRole('button', { name: 'Escuro' });
+        const system = screen.getByRole('button', { name: 'Sistema' });
 
         expect(dark).toHaveAttribute('aria-pressed', 'true');
         expect(light).toHaveAttribute('aria-pressed', 'false');
