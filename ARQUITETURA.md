@@ -1,7 +1,7 @@
 # ARQUITETURA.md — Sistema de Solicitação e Processamento de Reembolsos
 
 > Documento atualizado no estado final do projeto, consolidando as issues `[01] Infra base`, `[03] Modelo de dados`, `[05] Domínio puro`, `[07] Policy pt_BR/timezone`, `[08] Padrão visual`, `[10] Núcleo backend`, `[12] Fluxo HTTP/Inertia` e `[14] E2E`, além dos ajustes finais integrados em `feature/solucao-desafio` (painel real, login/redirect da raiz, wizard com salvamento automático e retomada `?step=1|2|3`, validação da etapa 3, guard de simulação fora de produção, seeders ampliados, `failed()` encerrando tentativa `running`, teste real de concorrência com dois workers e documentação consolidada).
-> A aplicação contém a base do starter kit oficial Laravel 12 + React/Inertia (autenticação, dashboard real e settings), a infraestrutura PostgreSQL/Redis/Horizon, o ambiente local lerd, o build com code-splitting, a suíte Pest 4 (Unit/Feature) e E2E (Pest Browser/Playwright Chromium), a CI, a camada de dados do domínio de reembolsos, as regras puras de validação/RF04, a Policy de solicitação, a localização pt_BR/timezone, o **núcleo backend** de validação/aplicação/fila e o **fluxo HTTP/Inertia completo** de solicitações.
+> A aplicação contém a base do starter kit oficial Laravel 12 + React/Inertia (autenticação, dashboard real e settings), a infraestrutura PostgreSQL/Redis/Horizon em Sail/Docker Compose, o build com code-splitting, a suíte Pest 4 (Unit/Feature) e E2E (Pest Browser/Playwright Chromium), a CI, a camada de dados do domínio de reembolsos, as regras puras de validação/RF04, a Policy de solicitação, a localização pt_BR/timezone, o **núcleo backend** de validação/aplicação/fila e o **fluxo HTTP/Inertia completo** de solicitações.
 > Estado do repositório nesta entrega: todos os recursos consolidados na branch `feature/solucao-desafio` (HEAD atual), com o CI `tests` do GitHub Actions configurado e verde; a entrega final será avaliada pelo PR aberto de `skay1994:feature/solucao-desafio` para `domingossantos/desafio-tecnico-fullstack-laravel:main` (mantido aberto, sem merge no upstream). Os diagramas e seções abaixo descrevem o estado implementado; decisões, rastreabilidade RF01–RF07, validação final e limitações conhecidas estão nas seções 12 e 13.
 
 ## 1. Stack e decisões travadas
@@ -11,11 +11,11 @@
 | Backend | PHP 8.4 no ambiente (`"php": "^8.3"` no `composer.json`), Laravel 12 (`laravel/framework ^12.0`; lock `v12.77.0`) |
 | Frontend | React 19 + Inertia 2 + TypeScript + Tailwind CSS 4 + shadcn/ui + Wayfinder, Vite 7 |
 | Autenticação | Laravel Fortify (`laravel/fortify ^1.30`; lock `1.45.0`), starter kit oficial `laravel/react-starter-kit` no commit `8f79a71dd98d81eb5c2f409f3426331cc0d30ded` |
-| Banco | PostgreSQL 18 no Sail/CI (`postgres:18-alpine`); PostgreSQL do lerd no modo local |
+| Banco | PostgreSQL 18 no Sail/CI (`postgres:18-alpine`) |
 | Fila / cache | Redis (`CACHE_STORE=redis`, `QUEUE_CONNECTION=redis`) + Laravel Horizon 5 (`5.52.0`); sessões em arquivo (`SESSION_DRIVER=file`) |
 | Testes | Pest 4.7.8 (`pestphp/pest` `^4.0`), `pestphp/pest-plugin-laravel` 4.1.0, banco PostgreSQL `testing`; E2E com `pestphp/pest-plugin-browser` 4.3.1 (`^4.3`) + Playwright `1.59.1` (Chromium) |
 | Qualidade | Laravel Pint, `tsc --noEmit` (`npm run types:check`), Vite build, GitHub Actions |
-| Ambientes | lerd local (`.lerd.yaml` versionado, domínio `*.test`, PHP 8.4/Node 22) e Sail/Docker Compose (reprodutível/CI) |
+| Ambientes | Sail/Docker Compose (ambiente local e reprodução) e GitHub Actions (CI) |
 
 ### Decisões da issue 01 — infra base
 
@@ -27,7 +27,7 @@
 6. **Sessão em arquivo, cache e fila em Redis**: `.env.example` aprovado preservado com `SESSION_DRIVER=file`, `CACHE_STORE=redis`, `QUEUE_CONNECTION=redis`, `REDIS_CLIENT=phpredis`, `DB_CONNECTION=pgsql`, `APP_TIMEZONE=America/Sao_Paulo` e `REIMBURSEMENT_SIMULATE_FAILURE=false`. A fila `redis` é a configuração de runtime do fluxo de processamento (Redis + Horizon); `sync` fica restrito ao default dos testes (`phpunit.xml`) e os testes de processamento sobrescrevem para `database` com worker real.
 7. **`config/app.php` lê `APP_TIMEZONE`** (padrão `America/Sao_Paulo`), com `APP_LOCALE=pt_BR` e `APP_FAKER_LOCALE=pt_BR` vindos do `.env`.
 8. **Code-splitting real no frontend**: páginas carregadas por `import.meta.glob('./pages/**/*.tsx')` (sem `eager`) e `manualChunks` no `vite.config.ts` separando `react-vendor` e `inertia-vendor`. Nenhum chunk individual passou de 500 kB no build validado (detalhes em `INSTALL.md`), sem aumentar `chunkSizeWarningLimit`.
-9. **Ambiente local lerd versionado** via `.lerd.yaml` (`reembolsos.test`, PHP 8.4, Node 22, Laravel 12, serviços `postgres` + `redis`), mantendo `.lerd.local.yaml` pessoal fora do Git. O `.env.example` continua orientado ao Sail; o `.env` local do lerd não é versionado.
+9. **Ambiente local e reproduzível em Sail/Docker Compose**: o `compose.yaml` versionado define `laravel.test` (PHP 8.4), `horizon`, `pgsql` (PostgreSQL 18) e `redis`; é o único modo de execução do projeto. O `.env` local não é versionado e o `.env.example` contém os defaults do Sail.
 10. **CI em GitHub Actions** (`.github/workflows/tests.yml`) em push/PR, runner `ubuntu-24.04`, `timeout-minutes: 20`, `permissions: contents: read` e `concurrency` com `cancel-in-progress: true`, com PostgreSQL 18 como service container, PHP 8.4 (extensões `pdo_pgsql`, `pgsql`, `redis`, `intl`, `bcmath` e `sockets`), Node `22.22.2`, caches de Composer/npm e os passos de instalação, `.env`/`APP_KEY`, build, `types:check`, Vitest, Pint, Pest e Chromium/E2E.
 
 ## 2. Fluxo de uma requisição web
@@ -88,24 +88,14 @@ Invariantes implementadas (registradas em `AGENTS.md`/seção 9):
 
 ```mermaid
 flowchart TB
-    subgraph DEV["Modo lerd (local preferido)"]
-        BR1["Browser<br/>http://reembolsos.test"] --> NGINX["lerd nginx<br/>(domínio *.test)"]
-        NGINX --> FPM["lerd-php84-fpm<br/>PHP 8.4 + Node 22<br/>shims php/composer/npm"]
-        FPM --> PG1[("lerd-postgres<br/>127.0.0.1:5432<br/>bancos laravel + testing")]
-        FPM --> R1[("lerd-redis<br/>127.0.0.1:6380 -> 6379")]
-        FPM --> HZ1["php artisan horizon<br/>(terminal local ou worker)"]
-        HZ1 --> R1
-        HZ1 --> PG1
-    end
-
-    subgraph SAIL["Modo Sail / Docker Compose (reprodutível / CI)"]
-        BR2["Browser<br/>APP_PORT (padrão 80)"] --> APP["laravel.test<br/>sail-8.4/app"]
-        BR2 --> HZUI["/horizon (APP_ENV=local)"]
+    subgraph SAIL["Sail / Docker Compose (ambiente local e reproduzível)"]
+        BR["Browser<br/>http://localhost (APP_PORT, padrão 80)"] --> APP["laravel.test<br/>sail-8.4/app"]
+        BR --> HZUI["/horizon (APP_ENV=local)"]
         APP --> HZS["horizon<br/>php artisan horizon"]
-        APP --> PG2[("pgsql<br/>postgres:18-alpine<br/>volume sail-pgsql<br/>bancos laravel + testing")]
-        APP --> R2[("redis<br/>redis:alpine<br/>volume sail-redis")]
-        HZS --> PG2
-        HZS --> R2
+        APP --> PG[("pgsql<br/>postgres:18-alpine<br/>volume sail-pgsql<br/>bancos laravel + testing")]
+        APP --> R[("redis<br/>redis:alpine<br/>volume sail-redis")]
+        HZS --> PG
+        HZS --> R
         HZUI --> HZS
     end
 
@@ -126,9 +116,9 @@ flowchart TB
 
 ### 4.2. Banco de dados e cache/sessão
 
-- PostgreSQL 18 no Sail/CI; PostgreSQL do lerd no modo local. `phpunit.xml` fixa `DB_CONNECTION=pgsql`, `DB_DATABASE=testing`, `CACHE_STORE=array`, `SESSION_DRIVER=array` e `QUEUE_CONNECTION=sync` nos testes, herdando host/credenciais do ambiente.
+- PostgreSQL 18 no Sail/CI (`postgres:18-alpine`). `phpunit.xml` fixa `DB_CONNECTION=pgsql`, `DB_DATABASE=testing`, `CACHE_STORE=array`, `SESSION_DRIVER=array` e `QUEUE_CONNECTION=sync` nos testes, herdando host/credenciais do ambiente.
 - Sessões em arquivo (`SESSION_DRIVER=file`) não usam a tabela `sessions` no fluxo; a migration base foi ajustada na issue 03 para `users.uuid` único e `sessions.user_id` `varchar(36)` nullable indexado (sem FK/`bigint`), conforme `.ai/rules/model.md`.
-- Cache e fila em Redis (`phpredis`), monitorados pelo Horizon no ambiente local/Sail.
+- Cache e fila em Redis (`phpredis`), monitorados pelo Horizon no ambiente local (Sail/Docker Compose).
 
 ## 5. Modelo de dados (issue 03)
 
@@ -400,7 +390,6 @@ tests/
 docs/DESIGN_SYSTEM.md       # design system, tema escuro e acessibilidade
 .github/workflows/tests.yml # CI (ubuntu-24.04, PostgreSQL 18, PHP 8.4, Node 22.22.2, Chromium/E2E)
 compose.yaml                # Sail: app, horizon, pgsql 18, redis + healthchecks
-.lerd.yaml                  # site local lerd (reembolsos.test, PHP 8.4, Node 22)
 INSTALL.md / ARQUITETURA.md # documentação
 ```
 
@@ -466,7 +455,7 @@ Esta seção descreve o config, os Form Requests, as Actions e o Job entregues n
 - `middleware()` aplica `WithoutOverlapping($requestUuid)` (`releaseAfter(5)`, `expireAfter(300)`) além do `lockForUpdate` nas transações de `ProcessRequest` — execução concorrente do mesmo UUID não processa em duplicidade.
 - `handle(ProcessRequest $processRequest)` delega para `ProcessRequest::handle($this->requestUuid)`.
 - `failed(Throwable $exception)`: em transação com `lockForUpdate`, altera para `failed` somente se a solicitação ainda estiver em `pending`/`processing` (nunca sobrescreve `processed`/`draft`/`failed`); nesse caso também encerra tentativas `running` dessa solicitação como `failed` (`finished_at`/`updated_at = now()`, `error` com a mensagem da exceção truncada em até 5000 caracteres), preservando histórico e sem alterar tentativas já `succeeded`/`failed`; registra sempre `Log::error` com contexto `request_uuid`, `previous_status`, `updated_to_failed`, `error` e classe da exceção.
-- Runtime usa a fila configurada (`QUEUE_CONNECTION=redis` + Horizon no Sail/lerd). Testes usam `QUEUE_CONNECTION=database` (tabela `jobs` existente) e executam o worker real via `queue:work database --once`, sem `Queue::fake()`/`handle()` manual; `ProcessingConcurrencyTest` sobe dois processos PHP reais concorrentes com jobs duplicados da mesma solicitação, cache/locks no banco de teste (`CACHE_STORE=database` → `cache_locks`) e dados commitados (PostgreSQL `testing` sem transação de teste), validando uma única tentativa `succeeded` e limpeza de `jobs`/cache/locks.
+- Runtime usa a fila configurada (`QUEUE_CONNECTION=redis` + Horizon no Sail/Docker Compose). Testes usam `QUEUE_CONNECTION=database` (tabela `jobs` existente) e executam o worker real via `queue:work database --once`, sem `Queue::fake()`/`handle()` manual; `ProcessingConcurrencyTest` sobe dois processos PHP reais concorrentes com jobs duplicados da mesma solicitação, cache/locks no banco de teste (`CACHE_STORE=database` → `cache_locks`) e dados commitados (PostgreSQL `testing` sem transação de teste), validando uma única tentativa `succeeded` e limpeza de `jobs`/cache/locks.
 
 ### 9.5. Matriz de status, falha e idempotência
 
@@ -587,13 +576,13 @@ Todas as rotas ficam em `routes/web.php` dentro de `middleware(['auth', 'verifie
 | RF04 — regras de negócio | `ExpenseAnalyzer` puro (`app/Domain`), regra oficial `Cpf`, `Money`, `MoneyCast` | `ExpenseAnalyzerTest`, `CpfValidationTest`, `MoneyTest`, `MoneyCastTest`, `ProcessingJobTest`, `HttpFlowTest` |
 | RF05 — situações da solicitação | `RequestStatus` + transições condicionais/transacionais e histórico | `EnumsTest`, `ModelsTest`, `ProcessingJobTest`, `RetryRequestTest`, `HttpFlowTest`, `DetailsAndRetryTest` |
 | RF06 — consulta, filtros, paginação e polling | `DashboardController`/`dashboard.tsx`, `index.tsx`/`show.tsx`, `useConditionalPolling`, `ReimbursementRequestController@index/show` | `DashboardTest`, `HttpFlowTest`, Vitest de polling/`useCurrentUrl`, `ListFiltersPollingTest`, `DetailsAndRetryTest` |
-| RF07 — falhas e reprocessamento | `ProcessingAttempt`, Job com `tries`/`backoff`/`failed()`/`WithoutOverlapping`/`Log::error`, guard de simulação fora de produção, `RetryRequest` | `ProcessingJobTest` (inclui `failed()` encerrando `running` e guard em produção), `RetryRequestTest`, `ProcessingConcurrencyTest`, `HttpFlowTest`, `DetailsAndRetryTest`; reprodução manual em `INSTALL.md` §3.5 |
+| RF07 — falhas e reprocessamento | `ProcessingAttempt`, Job com `tries`/`backoff`/`failed()`/`WithoutOverlapping`/`Log::error`, guard de simulação fora de produção, `RetryRequest` | `ProcessingJobTest` (inclui `failed()` encerrando `running` e guard em produção), `RetryRequestTest`, `ProcessingConcurrencyTest`, `HttpFlowTest`, `DetailsAndRetryTest`; reprodução manual em `INSTALL.md` §2.5 |
 
 ### 13.2. Estado final validado
 
-- **Portões locais (Docker Compose: `laravel.test`, `horizon`, `pgsql`, `redis`)**: `php artisan test` → **455 testes / 3568 asserções**; `composer test:e2e` (após `npm run build`) → **5 testes / 228 asserções** em Chromium; `npm run test:unit -- --reporter=dot` → **16 arquivos / 177 testes**; `vendor/bin/pint --test` → **117 arquivos** PASS; `npm run types:check`, `npm run lint:check`, `npm run format:check`, `npm run build` (tamanhos atuais na seção 5 do `INSTALL.md`) e `npm run build:ssr` verdes.
+- **Portões locais (Docker Compose: `laravel.test`, `horizon`, `pgsql`, `redis`)**: `php artisan test` → **455 testes / 3568 asserções**; `composer test:e2e` (após `npm run build`) → **5 testes / 228 asserções** em Chromium; `npm run test:unit -- --reporter=dot` → **16 arquivos / 177 testes**; `vendor/bin/pint --test` → **117 arquivos** PASS; `npm run types:check`, `npm run lint:check`, `npm run format:check`, `npm run build` (tamanhos atuais na seção 4 do `INSTALL.md`) e `npm run build:ssr` verdes.
 - **Seeders e banco local**: `php artisan migrate:fresh --seed`/`php artisan db:seed` idempotentes — 2 usuários, 30 solicitações (15 por usuário, 3 em cada situação), 53 despesas, 30 tentativas (6 `succeeded`, 6 `running`, 18 `failed`) e 24 protocolos; banco local verificado com 0 `jobs`/0 `failed_jobs`.
-- **CI e estado do repositório**: workflow `tests` configurado e verde no GitHub Actions na branch `feature/solucao-desafio` (runner `ubuntu-24.04`, eventos `push`/`pull_request`, com Playwright Chromium). Todos os recursos estão integrados em `feature/solucao-desafio` (HEAD atual); a entrega final é avaliada pelo PR aberto de `skay1994:feature/solucao-desafio` para `domingossantos/desafio-tecnico-fullstack-laravel:main`, mantido aberto sem merge no upstream. Procedimento de clone limpo em `INSTALL.md` §9.3.
+- **CI e estado do repositório**: workflow `tests` configurado e verde no GitHub Actions na branch `feature/solucao-desafio` (runner `ubuntu-24.04`, eventos `push`/`pull_request`, com Playwright Chromium). Todos os recursos estão integrados em `feature/solucao-desafio` (HEAD atual); a entrega final é avaliada pelo PR aberto de `skay1994:feature/solucao-desafio` para `domingossantos/desafio-tecnico-fullstack-laravel:main`, mantido aberto sem merge no upstream. Procedimento de clone limpo em `INSTALL.md` §8.3.
 
 ### 13.3. Limitações conhecidas e itens não concluídos
 

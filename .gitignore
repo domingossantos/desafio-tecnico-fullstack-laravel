@@ -15,11 +15,9 @@
 .env
 .env.backup
 .env.production
-.env.before_lerd
 .node-version
 .php-version
 .phpactor.json
-.lerd.local.yaml
 .design/
 /design-concept.html
 /compose.override.yaml

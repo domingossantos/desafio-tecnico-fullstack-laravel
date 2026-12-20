@@ -17,7 +17,7 @@ Ao criar um novo arquivo de regra em `.ai/rules/`, adicione a linha corresponden
 - **React 19 + Inertia 2 + TypeScript + Tailwind CSS 4 + shadcn/ui + Wayfinder**, via starter kit oficial React + Pest do Laravel 12.
 - Pest 4; Vitest + `@testing-library/react`; E2E com Pest Browser; Sail/Docker Compose; GitHub Actions.
 - **Sessões em arquivo** (`SESSION_DRIVER=file`); cache `redis`; fila `redis`.
-- **Dev local com lerd:** PHP 8.4, Node 22, domínio local `*.test` (`lerd site link`), serviços PostgreSQL + Redis do lerd; `.lerd.yaml` versionado, `.lerd.local.yaml` pessoal não versionado. Sail/Docker Compose permanece como ambiente reproduzível do `INSTALL.md`. Documentar os dois modos no `INSTALL.md`.
+- **Ambiente local e reproduzível com Sail/Docker Compose:** PHP 8.4, Node 22, PostgreSQL 18, Redis e Horizon em containers (`compose.yaml`); comandos via `./vendor/bin/sail`; `.env` local não versionado e `.env.example` com os defaults do Sail. É o único modo de execução documentado no `INSTALL.md`.
 
 ## Regras gerais
 - Nunca alterar o `README.md`. Branch da issue criada a partir de `feature/solucao-desafio`; PR interno → `feature/solucao-desafio` com `Closes #N` e **squash merge**.
@@ -64,7 +64,7 @@ Todo achado/bug (OCR, testes, revisão, MCP de navegador ou manual) vira **comen
 Ao fechar a issue, **abertos = 0**; não corrigidos viram limitação documentada e entram no PR final.
 
 ## Documentação e fechamento
-- `INSTALL.md`: instalação Sail/sem Docker, **dev local com lerd** (`lerd start`, `lerd site link`/domínio `.test`, `lerd env setup`/serviços PostgreSQL+Redis do lerd e `lerd test`), `.env` (não commitar `.lerd.local.yaml`), banco, frontend/ordem de build, fila/worker, testes, reprodução de falha técnica, credenciais demo, decisões, limitações. `ARQUITETURA.md`: fluxo, proteções, diagramas Mermaid. `.env.example` completo e sem segredos.
+- `INSTALL.md`: instalação e execução em Sail/Docker Compose (ambiente local/reproduzível e CI), `.env` (não commitar `.env`), banco/seeders, frontend/ordem de build, fila/Horizon, testes/portões, reprodução de falha técnica, credenciais demo, CI, decisões, limitações. `ARQUITETURA.md`: fluxo, proteções, diagramas Mermaid. `.env.example` completo e sem segredos.
 - Cada issue: rodar portões; comentar ferramentas/modelos/skills + evidências + achados; PR interno `Closes #N`; squash.
 - **Sempre marcar os checkboxes da issue no GitHub** conforme conclui (`- [ ]` → `- [x]`), inclusive ao fechar: todos os itens aplicáveis marcados; itens não concluídos viram limitação comentada na issue.
 - PR final: resumo, stack, decisões/trade-offs, testes reais, limitações, tempo, **Uso de IA** e rodapé abaixo.
