@@ -1,8 +1,8 @@
 # ARQUITETURA.md — Sistema de Solicitação e Processamento de Reembolsos
 
-> Documento atualizado até a issue `[07] Policy de ReimbursementRequest e localização pt_BR` (autorização por dono × status, defaults de locale/timezone e traduções Laravel/Fortify e do frontend). A base original foi entregue nas issues `[01] Infra base`, `[03] Modelo de dados`, `[05] Domínio puro` e `[08] Padrão visual`.
-> A aplicação contém a base do starter kit oficial Laravel 12 + React/Inertia (autenticação, dashboard e settings), a infraestrutura PostgreSQL/Redis/Horizon, o ambiente local lerd, o build com code-splitting, a suíte Pest 4, a CI, a camada de dados do domínio de reembolsos, as regras puras de validação/RF04, a Policy de solicitação e a localização pt_BR/timezone com os textos visíveis em português.
-> O restante do fluxo de domínio (Actions, Form Requests/controllers/rotas de reembolso, wizard, listagem, detalhes, job/worker e RF01–RF07) está **planejado** e será implementado nas próximas issues; os diagramas abaixo distinguem o que já existe do que é o alvo arquitetural.
+> Documento atualizado até a issue `[10] Núcleo backend, Job e reprocessamento` (Form Requests, Actions `SaveDraft`/`SubmitRequest`/`ProcessRequest`/`RetryRequest`, Job assíncrono com retry/backoff/`failed()` e testes com fila real). A base original foi entregue nas issues `[01] Infra base`, `[03] Modelo de dados`, `[05] Domínio puro`, `[07] Policy pt_BR/timezone` e `[08] Padrão visual`.
+> A aplicação contém a base do starter kit oficial Laravel 12 + React/Inertia (autenticação, dashboard e settings), a infraestrutura PostgreSQL/Redis/Horizon, o ambiente local lerd, o build com code-splitting, a suíte Pest 4, a CI, a camada de dados do domínio de reembolsos, as regras puras de validação/RF04, a Policy de solicitação, a localização pt_BR/timezone e o **núcleo backend** de validação/aplicação/fila de reembolsos.
+> O restante do fluxo (controllers/rotas HTTP, wizard, listagem, detalhes/polling e E2E) está **planejado** para as próximas issues; os diagramas abaixo distinguem o que já existe do que é o alvo arquitetural.
 
 ## 1. Stack e decisões travadas
 
@@ -32,7 +32,7 @@
 
 ## 2. Fluxo de uma requisição web
 
-Contorno definido para as próximas issues (Controllers + Form Requests + Actions de reembolso). Nesta issue existem apenas as rotas do starter kit (autenticação Fortify, dashboard e settings), que seguem o mesmo padrão Inertia (`Controller`/closure → `Inertia::render` → página React), além da Policy de `ReimbursementRequest` já pronta (seção 8).
+Contorno definido para as próximas issues (Controllers + rotas + páginas). Nesta base já existem a Policy de `ReimbursementRequest`, os Form Requests de validação estrutural (`SaveDraftRequest`/`SubmitRequestRequest`), as Actions (`SaveDraft`/`SubmitRequest`/`ProcessRequest`/`RetryRequest`) e o Job `ProcessReimbursementRequest` (seção 9); as rotas/controllers de reembolso ainda não foram entregues, então as rotas ativas seguem sendo as do starter kit (autenticação Fortify, dashboard e settings), no mesmo padrão Inertia (`Controller`/closure → `Inertia::render` → página React).
 
 ```mermaid
 flowchart LR
@@ -57,31 +57,32 @@ flowchart LR
 
 ## 3. Processamento assíncrono (RF03/RF07)
 
-Fluxo **planejado** para as próximas issues (Jobs, `ProcessRequest` e histórico de tentativas ainda não existem nesta base). A infraestrutura de fila Redis + Horizon já está pronta e o `ExpenseAnalyzer` puro (RF04) foi implementado na issue 05 — veja a seção 6.
+Fluxo implementado na issue 10 (núcleo backend): `SubmitRequest`/`RetryRequest` persistem o status e despacham `ProcessReimbursementRequest` com `afterCommit()`; o worker executa `ProcessRequest` com `lockForUpdate`, registra `ProcessingAttempt` e persiste a análise RF04 do `ExpenseAnalyzer` puro (seção 6). A infraestrutura de fila Redis + Horizon já está pronta para runtime; os testes usam `QUEUE_CONNECTION=database` com worker real.
 
 ```mermaid
 flowchart LR
-    U["Usuário confirma<br/>solicitação no wizard"] --> SR["SubmitRequest<br/>(transação + UPDATE condicional)"]
-    SR -->|"persiste status aguardando<br/>e dispatch()->afterCommit()"| Q[("Redis queue<br/>QUEUE_CONNECTION=redis")]
+    U["Usuário confirma<br/>solicitação no wizard"] --> SR["SubmitRequest<br/>(transação + lockForUpdate +<br/>UPDATE condicional draft→pending)"]
+    SR -->|"dispatch()->afterCommit()"| Q[("Fila<br/>database em testes /<br/>Redis + Horizon em runtime")]
     SR -->|"resposta imediata"| U
-    Q --> H["Horizon worker<br/>php artisan horizon"]
-    H --> J["Job de processamento<br/>WithoutOverlapping + lockForUpdate"]
-    J --> PR["Action ProcessRequest"]
-    PR --> EA["ExpenseAnalyzer<br/>regras RF04 (app/Domain)"]
+    Q --> H["Worker<br/>php artisan horizon / queue:work"]
+    H --> J["ProcessReimbursementRequest<br/>WithoutOverlapping + tries/backoff<br/>failed() seguro"]
+    J --> PR["ProcessRequest<br/>lockForUpdate + ProcessingAttempt"]
+    PR --> EA["ExpenseAnalyzer<br/>regras RF04 (app/Domain puro)"]
     EA -->|"aprova/reprova cada despesa<br/>com motivos"| PR
-    PR -->|"persiste resultado, totais e<br/>ProcessingAttempt em transação"| DB[("PostgreSQL")]
-    PR -->|"status processada"| ST["Solicitação consultável<br/>listagem/detalhes com polling"]
-    J -.->|"falha técnica após N tentativas"| FL["failed(): status falha<br/>+ Log::error + histórico"]
-    FL -.->|"RetryRequest manual<br/>(Policy retry)"| SR
+    PR -->|"persiste resultado, totais, contagens e<br/>tentativa em transação"| DB[("PostgreSQL")]
+    PR -->|"status processed"| ST["Solicitação consultável<br/>(listagem/detalhes com polling)"]
+    PR -.->|"exceção técnica: tentativa failed<br/>e relança para retry do Job"| J
+    J -.->|"tentativas esgotadas: failed() marca status failed<br/>+ Log::error + histórico preservado"| FL["status failed"]
+    FL -.->|"RetryRequest UPDATE condicional failed→pending<br/>+ dispatch()->afterCommit()"| Q
 ```
 
-Invariantes planejadas (registradas em `AGENTS.md` para as próximas issues):
+Invariantes implementadas (registradas em `AGENTS.md`/seção 9):
 
 - Dinheiro em centavos inteiros (`bigint` + `MoneyCast`), nunca `float`.
 - Reprovação de despesa (RF04) é resultado de negócio e nunca altera o status para falha técnica; `failed` é exclusivo para erro técnico.
 - Envio e reprocessamento atômicos, job idempotente, `WithoutOverlapping`, `lockForUpdate` em transação, `UNIQUE (reimbursement_request_id, attempt)` e histórico de tentativas.
 - IDs públicos em UUIDv7 (`HasUuids` no Eloquent + `uuid` único no banco; `id` bigint interno não exposto).
-- Testes de fila via worker/fila real, não apenas `Queue::fake()`/`handle()` manual.
+- Testes de fila via worker/fila real (`QUEUE_CONNECTION=database` + `queue:work`), não apenas `Queue::fake()`/`handle()` manual.
 
 ## 4. Infraestrutura
 
@@ -291,7 +292,7 @@ Todos os enums são backed strings em `app/Enums` com valores estáveis em ingl�
 
 ## 6. Regras puras e validação (issue 05)
 
-Esta issue entregou as regras puras de validação e análise de despesas (RF04), sem acesso ao banco, sem efeitos colaterais e sem `float`. As Actions, Form Requests do wizard, Job/Horizon e telas permanecem nas próximas issues; a Policy de `ReimbursementRequest` foi entregue na issue 07 (seção 8).
+Esta issue entregou as regras puras de validação e análise de despesas (RF04), sem acesso ao banco, sem efeitos colaterais e sem `float`. As Actions, Form Requests do wizard, Job/Horizon e telas foram entregues/planejados conforme a issue 10 (seção 9) e as próximas issues; a Policy de `ReimbursementRequest` foi entregue na issue 07 (seção 8).
 
 ### 6.1. Validação de CPF com `laravellegends/pt-br-validator`
 
@@ -351,12 +352,15 @@ flowchart LR
 ```text
 app/
   Actions/Fortify/          # ações do starter kit (criação/reset de usuário)
+  Actions/ReimbursementRequests/ # SaveDraft, SubmitRequest, ProcessRequest, RetryRequest
   Casts/MoneyCast.php       # texto BR ↔ centavos inteiros (sem float)
   Domain/                   # ExpenseAnalyzer, ExpenseVerdict, ExpenseAnalysis (RF04 puro)
   Enums/                    # RequestStatus, ExpenseCategory, ExpenseResult, RejectionReason, AttemptStatus
   Http/Controllers/         # controllers (settings no starter kit; domínio nas próximas issues)
   Http/Middleware/          # HandleAppearance, HandleInertiaRequests
+  Http/Requests/ReimbursementRequests/ # SaveDraftRequest, SubmitRequestRequest
   Http/Requests/Settings/   # Form Requests do starter kit
+  Jobs/ProcessReimbursementRequest.php # Job ShouldQueue (UUID, WithoutOverlapping, tries/backoff, failed())
   Models/                   # User, ReimbursementRequest, Expense, ProcessingAttempt (HasUuids)
   Policies/                 # ReimbursementRequestPolicy (view/update/submit/retry por dono × status)
   Providers/                # App, Fortify e Horizon
@@ -364,11 +368,12 @@ app/
 config/
   app.php                   # defaults pt_BR/en/pt_BR e timezone America/Sao_Paulo via env
   horizon.php               # configuração publicada do Horizon
+  reimbursement.php         # simulate_failure, job_tries e job_backoff
 lang/
   pt_BR/                    # auth, passwords, pagination, validation e attributes em pt-BR
 database/
   factories/                # User, ReimbursementRequest, Expense, ProcessingAttempt
-  migrations/               # base do starter kit (users/sessions ajustados) + domínio (requests, expenses, attempts)
+  migrations/               # base do starter kit (users/sessions ajustados) + domínio (requests, expenses, attempts, jobs)
   seeders/                  # DatabaseSeeder, DemoUserSeeder, ReimbursementRequestSeeder
 resources/
   js/app.tsx                # entrada Inertia + import.meta.glob lazy das páginas
@@ -382,6 +387,7 @@ tests/
   Unit/Domain/              # ExpenseAnalyzerTest
   Feature/                  # suíte base, Database/ConstraintsTest, Models/ModelsTest, ReimbursementRequestSeederTest
   Feature/Policies/         # ReimbursementRequestPolicyTest (matriz dono × status)
+  Feature/ReimbursementRequests/ # FormRequestsTest, SaveDraftTest, SubmitRequestTest, ProcessingJobTest, RetryRequestTest
   Feature/LocalizationTest.php # defaults pt_BR/timezone, validador e fluxos Fortify
 .github/workflows/tests.yml # CI (PostgreSQL 18, PHP 8.4, Node 22)
 compose.yaml                # Sail: app, horizon, pgsql 18, redis + healthchecks
@@ -414,9 +420,70 @@ INSTALL.md / ARQUITETURA.md # documentação
 - `tests/Feature/LocalizationTest.php` cobre os defaults de locale/fallback/faker/timezone, mensagens de regras comuns/domínio e fluxos reais Fortify (login inválido, registro obrigatório/inválido/confirmação, solicitação de reset obrigatória/inválida/inexistente, token inválido, confirmação divergente e senha atual incorreta).
 - **Frontend**: os textos visíveis das telas existentes do starter kit (auth, settings, componentes compartilhados, layouts, dashboard e welcome) foram traduzidos para pt-BR literal, sem framework de i18n (aplicação de país único) e sem alterar comportamento, rotas, props, imports, estrutura ou estilos. Acessibilidade também foi traduzida (`aria-label` de aparência para `Aparência`, `Mostrar senha`, `Fechar`, `Carregando`, `Alternar barra lateral`, etc.); termos próprios/técnicos como Laravel, GitHub, React e Laracasts permanecem. Valores persistidos (`light`, `dark`, `system` em cookie/localStorage e o cookie `appearance`) não mudaram — apenas os rótulos visíveis passaram a Claro/Escuro/Sistema e o dashboard a “Painel”; as expectativas dos testes Vitest foram atualizadas mantendo todos os cenários.
 
-## 9. Fora do escopo desta issue (próximas issues)
+## 9. Núcleo backend do fluxo de solicitações (issue 10)
 
-- Actions (`SaveDraft`, `SubmitRequest`, `ProcessRequest`, `RetryRequest`), Form Requests do wizard e controllers/rotas de reembolso (a Policy de `ReimbursementRequest` já está pronta na seção 8).
-- Wizard de 3 etapas (salvar/retomar rascunho, revisão e envio), listagem com filtros/paginação/polling, detalhes e ação de reprocessar.
-- Job de processamento, worker/Horizon do fluxo de reembolso, envio/retry atômicos e simulação de falha técnica (`REIMBURSEMENT_SIMULATE_FAILURE`).
-- Testes de IDOR/concorrência, testes de fila via worker real, frontend de reembolso e E2E com Pest Browser.
+Esta seção descreve o config, os Form Requests, as Actions e o Job entregues na issue 10 (sem controllers/rotas ainda).
+
+### 9.1. Configuração — `config/reimbursement.php`
+
+- `simulate_failure`: lê `REIMBURSEMENT_SIMULATE_FAILURE` (default `false`); quando `true`, `ProcessRequest` lança exceção técnica proposital após registrar a tentativa em andamento, permitindo demonstrar o fluxo de retry/falha/reprocessamento (RF07).
+- `job_tries`: default `3` — tentativas automáticas do Job.
+- `job_backoff`: default `[5, 15]` segundos — espera entre tentativas.
+- Os testes sobrescrevem esses valores via `config([...])` **antes do dispatch** do Job (os valores vão no payload da fila). O `.env.example` não foi alterado e já contém `REIMBURSEMENT_SIMULATE_FAILURE=false`.
+
+### 9.2. Form Requests (`app/Http/Requests/ReimbursementRequests`)
+
+| Request | Regras estruturais | Observações |
+| --- | --- | --- |
+| `SaveDraftRequest` | identificação obrigatória: `requester_name` string max 255, `cpf` `bail` + `required` + `string` + regex estrita `###.###.###-##`/11 dígitos + regra oficial `cpf`, `email` email max 255, `department` string max 255, `justification` string max 2000; `expenses` opcional/nulo/array; cada despesa informada completa: `category` enum `ExpenseCategory`, `description` string max 255, `spent_on` `date_format:Y-m-d`, `amount` string + regra `Money`, `receipt_number` string max 255, `notes` nullable string max 1000 | Permite rascunho sem despesas. `authorize()` retorna `true` (Policy é aplicada nas Actions/controller futuro). |
+| `SubmitRequestRequest` | mesmas regras de identificação + `expenses` obrigatório, array `min:1` e todas as despesas completas | Validação apenas estrutural: não bloqueia RF04 (valor > R$ 500,00, data futura, comprovante duplicado) — essas regras são da análise assíncrona. |
+
+- O CPF é validado no formato estrito combinado com a regra oficial da biblioteca (seção 6.1); a normalização para 11 dígitos é feita nas Actions.
+- As mensagens pt-BR vêm de `lang/pt_BR/validation.php` e dos `attributes()` dos Requests (incluindo aliases wildcard `expenses.*.amount` → valor, etc.); nenhuma regra de domínio duplicada.
+
+### 9.3. Actions (`app/Actions/ReimbursementRequests`)
+
+| Action | Autorização | Transação / atomicidade | Efeitos |
+| --- | --- | --- | --- |
+| `SaveDraft::handle(User $user, ?ReimbursementRequest $request, array $data)` | Criação vinculada ao usuário autenticado; atualização autoriza `update` via `Gate::forUser($user)->authorize(...)` (dono + `draft`) | `DB::transaction` + `lockForUpdate` no rascunho existente; substituição atômica das despesas (`delete` + `create` via relação/`MoneyCast`); rollback preserva o rascunho anterior | Normaliza CPF para 11 dígitos; só aceita campos de identificação/despesas (ignora `status`, `protocol`, totais, datas, `user_id`); recalcula `total_requested_cents` como soma de `amount_cents` (0 sem despesas); zera totais aprovados/reprovados/contagens; mantém `status=draft` e protocolo/datas nulos. |
+| `SubmitRequest::handle(User $user, ReimbursementRequest $request, array $data)` | Dono via Policy `submit` (outro usuário → `AuthorizationException`); dono fora de `draft` → `ValidationException` pt-BR | `DB::transaction` + `lockForUpdate`; exige `draft` e ao menos uma despesa; persiste identificação/despesas e total; `UPDATE` condicional `WHERE uuid = ? AND user_id = ? AND status = 'draft'` para `pending` (afeta 0 → `ValidationException` e rollback); `ProcessReimbursementRequest::dispatch($uuid)->afterCommit()` | Gera protocolo único `REQ-YYYYMMDD-XXXXXX` (verificação de existência + `UNIQUE protocol`), define `submitted_at = now()`, `processed_at = null`, recalcula total e persiste despesas. Reprovação RF04 não é avaliada aqui. |
+| `ProcessRequest::handle(string $requestUuid)` | Executada pelo Job (o worker já passou pela verificação de autorização do envio/retry) | Transação 1 com `lockForUpdate`: aceita somente `pending`/`processing` (ignora `draft`/`processed`/`failed` e UUID inexistente — idempotência); encerra tentativas `running` órfãs como `failed` ("Tentativa interrompida antes da conclusão."); cria `ProcessingAttempt` sequencial `max(attempt)+1` como `running` com `started_at`; promove status para `processing`. Transação 2 com `lockForUpdate`: revalida `processing`, executa `ExpenseAnalyzer::analyze(despesas, now())` puro, persiste `result`/`rejection_reasons` por despesa (motivos vazios → `null`), totais/contagens e `status=processed`/`processed_at`, marca tentativa `succeeded` com `finished_at`. Em exceção (inclusive `simulate_failure=true`): transação separada marca a tentativa como `failed` com `finished_at` e `error` e relança a exceção para o Job | Idempotente e seguro para concorrência; sem `float` (tudo em centavos); falha técnica não deixa status intermediário inconsistente nem perde tentativas; reprovação de despesa é resultado de negócio e termina em `processed`. |
+| `RetryRequest::handle(User $user, ReimbursementRequest $request)` | `Gate::forUser($user)->authorize('retry', ...)` antes e dentro da transação (`lockForUpdate`) — dono + `failed` | `DB::transaction` + `UPDATE` condicional `WHERE uuid = ? AND user_id = ? AND status = 'failed'` para `pending`, limpando `processed_at`; preserva `submitted_at`, `protocol` e todo o histórico de `ProcessingAttempt`; `ProcessReimbursementRequest::dispatch($uuid)->afterCommit()` | Retry duplicado/concorrente não despacha segundo Job (`AuthorizationException`/`ValidationException`). |
+
+### 9.4. Job — `app/Jobs/ProcessReimbursementRequest.php`
+
+- Implementa `ShouldQueue` com `Dispatchable`, `InteractsWithQueue`, `Queueable` e `SerializesModels`; carrega apenas o `requestUuid` (UUID público, nunca `id` numérico).
+- `tries()` e `backoff()` são lidos de `config('reimbursement.job_tries')`/`config('reimbursement.job_backoff')` no momento do dispatch e gravados no payload (`maxTries`/`backoff`).
+- `middleware()` aplica `WithoutOverlapping($requestUuid)` (`releaseAfter(5)`, `expireAfter(300)`) além do `lockForUpdate` nas transações de `ProcessRequest` — execução concorrente do mesmo UUID não processa em duplicidade.
+- `handle(ProcessRequest $processRequest)` delega para `ProcessRequest::handle($this->requestUuid)`.
+- `failed(Throwable $exception)`: em transação com `lockForUpdate`, altera para `failed` somente se a solicitação ainda estiver em `pending`/`processing` (nunca sobrescreve `processed`/`draft`/`failed`); não apaga nem cria tentativas (preserva histórico); registra sempre `Log::error` com contexto `request_uuid`, `previous_status`, `updated_to_failed`, `error` e classe da exceção.
+- Runtime usa a fila configurada (`QUEUE_CONNECTION=redis` + Horizon no Sail/lerd). Testes usam `QUEUE_CONNECTION=database` (tabela `jobs` existente) e executam o worker real via `queue:work database --once`, sem `Queue::fake()`/`handle()` manual.
+
+### 9.5. Matriz de status, falha e idempotência
+
+| Situação de origem | Evento / ação | Situação resultante | Efeitos principais |
+| --- | --- | --- | --- |
+| — | `SaveDraft` (criação) | `draft` | Rascunho do usuário com despesas opcionais, total solicitado recalculado, demais totais/contagens 0. |
+| `draft` | `SaveDraft` (atualização do dono) | `draft` | Despesas substituídas atomicamente; identificação/CPF normalizados; totais consolidados/datas/protocolo zerados. |
+| `draft` | `SubmitRequest` | `pending` | Protocolo único, `submitted_at`, despesas persistidas, Job despachado após commit. |
+| `pending` | `ProcessRequest` (início) | `processing` | `ProcessingAttempt` sequencial `running` registrada. |
+| `processing` (órfão) | `ProcessRequest` (recuperação) | `processing` → `processed` | Tentativa `running` anterior marcada `failed` (interrompida); nova tentativa `max+1`; análise concluída. |
+| `processing` | `ProcessRequest` (sucesso RF04) | `processed` | Resultados/motivos por despesa, totais/contagens, `processed_at`; tentativa `succeeded`. Aprovações e reprovações RF04 são ambas `processed`. |
+| `processing` | `ProcessRequest` (exceção técnica/simulada) | `processing` | Tentativa `failed` com `finished_at`/`error`; exceção relançada; worker libera o Job com backoff até esgotar `tries`. |
+| `pending`/`processing` | `Job::failed()` (tentativas esgotadas) | `failed` | `Log::error` com UUID/erro; histórico de tentativas preservado. `processed` nunca é sobrescrito. |
+| `failed` | `RetryRequest` (dono) | `pending` | `processed_at` limpo; `submitted_at`/protocolo/tentativas preservados; novo Job após commit. |
+| `draft`/`processed`/`failed` | `ProcessRequest` / Job duplicado | inalterada | No-op idempotente: não cria tentativa, não duplica despesas/resultados/totais. |
+
+### 9.6. Testes do núcleo backend
+
+- `tests/Feature/ReimbursementRequests/FormRequestsTest.php`: regras de `SaveDraftRequest` (identificação obrigatória/válida, CPF mascarado/sem máscara e inválido, despesas opcionais/completas, `Money`, enum e data) e `SubmitRequestRequest` (`min:1`, campos completos, aceitação de despesas estruturalmente válidas que o RF04 reprovará), com mensagens pt-BR.
+- `SaveDraftTest.php`: criação com/sem despesas, normalização de CPF, recálculo de total, atualização do dono substituindo despesas, reset de totais/datas/protocolo, negação a outro usuário/não-rascunho, mass assignment ignorado e atomicidade em falha no meio da transação.
+- `SubmitRequestTest.php`: transição `draft`→`pending`, protocolo único, persistência de despesas, recálculo de total, payload do Job (`maxTries`/`backoff`/UUID), RF04 não bloqueando submissão, autorização, segundo envio sem novo Job, `afterCommit` (rollback externo não enfileira).
+- `ProcessingJobTest.php` + `RetryRequestTest.php`: fila real `database` + `queue:work database --once` cobrindo exemplo do README (135000/65000/70000, 3/1), os três motivos RF04 persistidos, idempotência, recuperação de `processing` órfão, falha simulada com 3 tentativas/backoff/`failed`/`failed_jobs`/`Log::error`, `failed()` não sobrescrevendo `processed`, retry do dono, negações e fluxo completo `failed → RetryRequest → worker → processed` preservando tentativas.
+- Estado validado na issue: **395 testes / 1499 asserções** verdes em PostgreSQL (`php artisan test`) e `vendor/bin/pint --test` verde.
+
+## 10. Fora do escopo desta issue (próximas issues)
+
+- Controllers/rotas HTTP de reembolso e integração dos Form Requests/Actions nas telas (o núcleo backend e a Policy já estão prontos).
+- Wizard de 3 etapas (salvar/retomar rascunho, revisão e envio), listagem com filtros/paginação/polling, detalhes e ação de reprocessar na interface.
+- E2E com Pest Browser/MCP de navegador e demais testes de frontend/IDOR/concorrência HTTP.

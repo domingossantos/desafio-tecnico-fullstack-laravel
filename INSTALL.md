@@ -1,7 +1,7 @@
 # INSTALL.md — Sistema de Solicitação e Processamento de Reembolsos
 
-> Documento de instalação e execução. Cobre a base Laravel 12 + React/Inertia, PostgreSQL, Redis, Horizon, fila, build do frontend, testes, Pint, tipos e CI (issue `[01] Infra base`) e a camada de dados do sistema de reembolsos — enums, UUID/`HasUuids`, `MoneyCast`, migrations, models, factories e seeders fictícios de demonstração (issue `[03] Modelo de dados`).
-> Regras de negócio, fluxo de reembolso, reprocessamento e telas de domínio serão completados nas próximas issues (seções marcadas no final).
+> Documento de instalação e execução. Cobre a base Laravel 12 + React/Inertia, PostgreSQL, Redis, Horizon, fila, build do frontend, testes, Pint, tipos e CI (issue `[01] Infra base`), a camada de dados/enums/UUID/`MoneyCast`/seeders (issue `[03] Modelo de dados`), as regras puras CPF/`Money`/RF04 e a Policy/localização (issues `[05]`/`[07]`) e o núcleo backend de solicitações — config, Form Requests, Actions, Job com retry/backoff/`failed()` e testes com fila real (issue `[10] Núcleo backend`).
+> Controllers/rotas HTTP de reembolso, wizard, listagem, detalhes e E2E serão completados nas próximas issues (seções marcadas no final).
 
 ## 1. Pré-requisitos e versões
 
@@ -106,7 +106,11 @@ Worker/Horizon local (fila `redis`):
 php artisan horizon
 # em outro terminal:
 php artisan horizon:status
+# alternativa sem Horizon:
+php artisan queue:work redis
 ```
+
+O núcleo backend já inclui o Job `ProcessReimbursementRequest`, as Actions `SaveDraft`/`SubmitRequest`/`ProcessRequest`/`RetryRequest` e a reprodução de falha técnica descrita na seção 3.5.
 
 ### 2.5. Testes e portões no modo lerd
 
@@ -183,7 +187,26 @@ O serviço `horizon` sobe junto com `sail up -d` e executa `php artisan horizon`
 
 Com `APP_ENV=local`, o painel fica disponível em `http://localhost/horizon` (ou `http://localhost:APP_PORT/horizon`). Em produção, configure o gate de autorização em `app/Providers/HorizonServiceProvider.php`.
 
-### 3.5. Testes e portões no modo Sail
+### 3.5. Reprodução de falha técnica e reprocessamento (RF07)
+
+O `config/reimbursement.php` define `simulate_failure` via `REIMBURSEMENT_SIMULATE_FAILURE` (default `false`), `job_tries` (default `3`) e `job_backoff` (default `[5, 15]` segundos). Os testes sobrescrevem esses valores com `config([...])` antes do dispatch (por exemplo, backoff `[0, 0]` e `job_tries` `3`).
+
+Com o worker rodando (`php artisan horizon` ou `php artisan queue:work redis` no lerd; `./vendor/bin/sail artisan queue:work redis` ou o serviço `horizon` no Sail), um envio/retry executa o Job em background:
+
+1. Para simular erro técnico em ambiente local, ajuste `.env`:
+   ```dotenv
+   REIMBURSEMENT_SIMULATE_FAILURE=true
+   ```
+   e recarregue a config (`php artisan config:clear`). Cada tentativa registra um `ProcessingAttempt` com `status=failed`, `finished_at` e `error` contendo “Falha técnica simulada…”, mantendo a solicitação em `processing` durante o retry automático. Esgotadas as tentativas (`job_tries`), o worker chama `failed()` do Job: a solicitação passa para `failed`, o erro vai para `Log::error` (com `request_uuid` e mensagem) e o job entra em `failed_jobs`.
+2. Desligue a simulação (`REIMBURSEMENT_SIMULATE_FAILURE=false`), rode `php artisan config:clear` e reprocesse via `RetryRequest` (dono + status `failed` → `pending`, `processed_at` limpo, histórico de tentativas preservado) com o worker ativo: a nova tentativa conclui em `processed` com resultados/totais do RF04. Reprovações de despesa (RF04) por si só nunca levam a solicitação a `failed`.
+3. A suíte automatizada cobre o fluxo sem depender de worker externo: os testes usam `QUEUE_CONNECTION=database` (tabela `jobs`) e executam o worker real via `queue:work database --once`:
+   ```bash
+   php artisan test tests/Feature/ReimbursementRequests/ProcessingJobTest.php
+   php artisan test tests/Feature/ReimbursementRequests/RetryRequestTest.php
+   ```
+   No Sail, prefixe com `./vendor/bin/sail artisan test ...`.
+
+### 3.6. Testes e portões no modo Sail
 
 ```bash
 ./vendor/bin/sail artisan test
@@ -192,7 +215,7 @@ Com `APP_ENV=local`, o painel fica disponível em `http://localhost/horizon` (ou
 ./vendor/bin/sail npm run types:check
 ```
 
-Os testes usam o banco PostgreSQL `testing` configurado em `phpunit.xml` (`DB_CONNECTION=pgsql`, `DB_DATABASE=testing`, `CACHE_STORE=array`, `SESSION_DRIVER=array`, `QUEUE_CONNECTION=sync`). Host, porta, usuário e senha vêm do ambiente (`.env` local ou variáveis do job de CI).
+Os testes usam o banco PostgreSQL `testing` configurado em `phpunit.xml` (`DB_CONNECTION=pgsql`, `DB_DATABASE=testing`, `CACHE_STORE=array`, `SESSION_DRIVER=array`, `QUEUE_CONNECTION=sync`). Host, porta, usuário e senha vêm do ambiente (`.env` local ou variáveis do job de CI). Os testes de processamento assíncrono sobrescrevem a fila para `database` e exercitam o worker real.
 
 ## 4. Variáveis de ambiente relevantes
 
@@ -206,9 +229,9 @@ Os testes usam o banco PostgreSQL `testing` configurado em `phpunit.xml` (`DB_CO
 | `DB_USERNAME` / `DB_PASSWORD` | `sail` / `password` | Credenciais locais de desenvolvimento do Sail |
 | `SESSION_DRIVER` | `file` | Sessões em arquivo |
 | `CACHE_STORE` | `redis` | Cache em Redis |
-| `QUEUE_CONNECTION` | `redis` | Fila em Redis; driver `sync` não é usado no fluxo de processamento |
+| `QUEUE_CONNECTION` | `redis` | Fila em Redis; driver `sync` não é usado no fluxo de processamento (testes de job usam `database`) |
 | `REDIS_CLIENT` / `REDIS_HOST` / `REDIS_PORT` | `phpredis` / `redis` / `6379` | No lerd local: `REDIS_HOST=lerd-redis` |
-| `REIMBURSEMENT_SIMULATE_FAILURE` | `false` | Simulação de falha técnica (regra de negócio será ligada em issue futura) |
+| `REIMBURSEMENT_SIMULATE_FAILURE` | `false` | Simulação de falha técnica lida por `config/reimbursement.php` (usar em ambiente local/testes; ver seção 3.5) |
 | `APP_PORT` / `FORWARD_DB_PORT` / `FORWARD_REDIS_PORT` | `80` / `5432` / `6379` | Portas publicadas no `compose.yaml` |
 
 Nunca commite `.env`, `.lerd.local.yaml`, `vendor/`, `node_modules/`, `public/build/` ou segredos reais.
@@ -235,7 +258,12 @@ Nunca commite `.env`, `.lerd.local.yaml`, `vendor/`, `node_modules/`, `public/bu
   - `tests/Feature/Database/ConstraintsTest.php`: CHECKs de CPF/`amount_cents`/totais/contagens/status/result, `protocol` único, FK `RESTRICT`/`CASCADE`, `UNIQUE (reimbursement_request_id, attempt)` e índices/colunas esperados;
   - `tests/Feature/Models/ModelsTest.php`: UUIDv7 como chave, `id` interno não exposto, relacionamentos, casts de enums/datas/money, fillable bloqueando campos sensíveis e estados das factories;
   - `tests/Feature/ReimbursementRequestSeederTest.php`: cenários dos seeders, isolamento entre usuários, idempotência e login com credenciais demo.
-- Total validado no estado atual: **166 testes / 594 asserções** verdes em PostgreSQL (40 testes da base do kit + novos).
+- Testes do núcleo backend de solicitações (issue 10), em `tests/Feature/ReimbursementRequests/`:
+  - `FormRequestsTest.php`: regras/atributos pt-BR de `SaveDraftRequest` e `SubmitRequestRequest`, CPF, `Money`, enum, data e RF04 não bloqueando a submissão;
+  - `SaveDraftTest.php`: criação/atualização de rascunho, normalização de CPF, recálculo de total, substituição atômica de despesas, Policy e mass assignment;
+  - `SubmitRequestTest.php`: transição `draft`→`pending`, protocolo único, UPDATE condicional, `afterCommit`, envio duplicado e autorização;
+  - `ProcessingJobTest.php` e `RetryRequestTest.php`: Job com fila real (`QUEUE_CONNECTION=database` + `queue:work database --once`), exemplo de totais do README, motivos RF04, idempotência, `processing` órfão, falha simulada/retries/backoff/`failed()`/`Log::error`, `failed()` preservando `processed` e fluxo `failed → RetryRequest → worker → processed`.
+- Total validado no estado atual: **395 testes / 1499 asserções** verdes em PostgreSQL (incluindo os 84 testes/432 asserções novos do núcleo backend).
 - `tests/TestCase.php` aplica `$this->withoutVite()` no `setUp()`, então `php artisan test` não depende de `public/build` existir.
 - Formatação PHP: `vendor/bin/pint --test` (preset `laravel`).
 - Para validar banco/seeders manualmente no PostgreSQL local:
@@ -279,7 +307,7 @@ A execução real no GitHub Actions depende de fazer push; nesta execução o wo
 
 ## 9. Seções a completar nas próximas issues
 
-- **Regras de negócio e fluxo de reembolsos (RF01–RF07):** a camada de dados já existe (issue 03: enums, UUID/`HasUuids`, `MoneyCast`, migrations com constraints, models, factories e seeders). Faltam validações `Cpf`/`Money`, Actions (`SaveDraft`, `SubmitRequest`, `ProcessRequest`, `RetryRequest`), Policy, wizard, listagem, detalhes, job/fila de processamento e `ExpenseAnalyzer`.
-- **Reprodução de falha técnica e reprocessamento (RF07):** a completar nas próximas issues (incluindo o uso de `REIMBURSEMENT_SIMULATE_FAILURE=false/true` em `APP_ENV=local`); o seed de demonstração já contém uma solicitação em falha com 3 tentativas registradas.
+- **Regras de negócio e fluxo de reembolsos (RF01–RF07):** já existem a camada de dados (issue 03), as regras puras `Cpf`/`Money`/`ExpenseAnalyzer`, a Policy/localização (issues 05/07) e o núcleo backend (issue 10: `config/reimbursement.php`, `SaveDraftRequest`/`SubmitRequestRequest`, Actions `SaveDraft`/`SubmitRequest`/`ProcessRequest`/`RetryRequest` e Job `ProcessReimbursementRequest`). Faltam controllers/rotas HTTP de reembolso, integração nas telas, wizard, listagem, detalhes/polling e E2E.
+- **Reprodução de falha técnica e reprocessamento (RF07):** implementada no núcleo backend — passos em 3.5 (`REIMBURSEMENT_SIMULATE_FAILURE=true/false`, `job_tries=3`, `job_backoff=[5,15]`, `failed()`, `RetryRequest` e testes com worker real); o seed de demonstração contém uma solicitação em falha com 3 tentativas registradas.
 - **Credenciais de demonstração e seeders fictícios:** implementados na issue 03 — `demo@example.com` / `password` e `outro@example.com` / `password`, criados por `DemoUserSeeder` + `ReimbursementRequestSeeder` de forma idempotente (`php artisan migrate:fresh --seed`).
-- **Limitações conhecidas:** sem telas/rotas de domínio de reembolso implementadas (apenas camada de dados); sem traduções pt_BR completas/telas de settings refinadas; sem E2E/navegador; `compose.yaml` validado por sintaxe e configuração, mas o `up` completo do Sail não foi executado neste ambiente (porta 80 ocupada pelo nginx do lerd e build de imagem Sail não realizado); o workflow de CI ainda não foi executado no GitHub (sem push nesta etapa).
+- **Limitações conhecidas:** ainda sem telas/rotas de domínio de reembolso (apenas núcleo backend + camada de dados); sem traduções pt_BR completas/telas de settings refinadas; sem E2E/navegador; `compose.yaml` em uso pelos containers locais já ativos, mas o workflow de CI ainda não foi executado no GitHub (sem push nesta etapa).
