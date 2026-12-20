@@ -1,7 +1,6 @@
 <?php
 
 use App\Casts\MoneyCast;
-use InvalidArgumentException;
 
 test('formata centavos no padrão brasileiro', function (int $cents, string $expected) {
     expect(MoneyCast::format($cents))->toBe($expected);
