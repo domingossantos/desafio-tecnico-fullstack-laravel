@@ -182,6 +182,7 @@ export default function ReimbursementRequestShow({ request }: Props) {
                                 disabled={retrying}
                                 aria-busy={retrying}
                                 aria-label={`Reprocessar solicitação ${request.protocol ?? ''}`.trim()}
+                                data-test="retry-request-button"
                                 className="max-sm:w-full"
                             >
                                 {retrying ? (
@@ -637,6 +638,7 @@ export default function ReimbursementRequestShow({ request }: Props) {
                             onClick={handleRetry}
                             disabled={retrying}
                             aria-busy={retrying}
+                            data-test="confirm-retry-button"
                         >
                             {retrying ? (
                                 <Spinner />

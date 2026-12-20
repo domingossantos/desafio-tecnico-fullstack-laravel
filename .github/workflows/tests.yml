@@ -4,9 +4,17 @@ on:
   push:
   pull_request:
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   tests:
-    runs-on: ubuntu-latest
+    # Pin no Ubuntu 24.04: Playwright 1.59.1 (compatível com Pest Browser 4.3.1) não suporta Chromium no Ubuntu 26.04.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
 
     services:
       postgres:
@@ -40,7 +48,7 @@ jobs:
         uses: shivammathur/setup-php@v2
         with:
           php-version: '8.4'
-          extensions: pdo_pgsql, pgsql, redis, intl, bcmath
+          extensions: pdo_pgsql, pgsql, redis, intl, bcmath, sockets
           tools: composer:v2
           coverage: none
 
@@ -82,3 +90,9 @@ jobs:
 
       - name: Tests
         run: php artisan test
+
+      - name: Install Playwright Chromium
+        run: npx playwright install --with-deps chromium
+
+      - name: E2E browser tests
+        run: php artisan test --testsuite=Browser

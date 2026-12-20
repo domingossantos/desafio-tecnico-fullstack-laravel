@@ -1,8 +1,8 @@
 # ARQUITETURA.md — Sistema de Solicitação e Processamento de Reembolsos
 
-> Documento atualizado até a issue `[12] Fluxo HTTP/Inertia de solicitações` (controller/rotas HTTP, wizard de 3 etapas, listagem com filtros/paginação/polling, detalhes com tentativas/reprocessamento e testes Pest/Vitest). As etapas anteriores foram entregues nas issues `[01] Infra base`, `[03] Modelo de dados`, `[05] Domínio puro`, `[07] Policy pt_BR/timezone`, `[08] Padrão visual` e `[10] Núcleo backend, Job e reprocessamento`.
-> A aplicação contém a base do starter kit oficial Laravel 12 + React/Inertia (autenticação, dashboard e settings), a infraestrutura PostgreSQL/Redis/Horizon, o ambiente local lerd, o build com code-splitting, a suíte Pest 4, a CI, a camada de dados do domínio de reembolsos, as regras puras de validação/RF04, a Policy de solicitação, a localização pt_BR/timezone, o **núcleo backend** de validação/aplicação/fila e o **fluxo HTTP/Inertia completo** de solicitações.
-> O restante (E2E com Pest Browser/MCP de navegador e entrega final) fica para a issue final; os diagramas abaixo distinguem o que já existe do que ainda está planejado.
+> Documento atualizado até a issue `[14] E2E e validação manual` (suíte Pest Browser/Playwright Chromium, fluxos E2E, CI com Chromium e validação manual com Redis/Horizon). As etapas anteriores foram entregues nas issues `[01] Infra base`, `[03] Modelo de dados`, `[05] Domínio puro`, `[07] Policy pt_BR/timezone`, `[08] Padrão visual`, `[10] Núcleo backend, Job e reprocessamento` e `[12] Fluxo HTTP/Inertia de solicitações`.
+> A aplicação contém a base do starter kit oficial Laravel 12 + React/Inertia (autenticação, dashboard e settings), a infraestrutura PostgreSQL/Redis/Horizon, o ambiente local lerd, o build com code-splitting, a suíte Pest 4 (Unit/Feature) e E2E (Pest Browser/Playwright Chromium), a CI, a camada de dados do domínio de reembolsos, as regras puras de validação/RF04, a Policy de solicitação, a localização pt_BR/timezone, o **núcleo backend** de validação/aplicação/fila e o **fluxo HTTP/Inertia completo** de solicitações.
+> A revisão final de entrega/PR ao upstream fica para a issue `[15]`; os diagramas abaixo distinguem o que já existe do que ainda está planejado.
 
 ## 1. Stack e decisões travadas
 
@@ -13,7 +13,7 @@
 | Autenticação | Laravel Fortify (`laravel/fortify ^1.30`), starter kit oficial `laravel/react-starter-kit` no commit `8f79a71dd98d81eb5c2f409f3426331cc0d30ded` |
 | Banco | PostgreSQL 18 no Sail/CI (`postgres:18-alpine`); PostgreSQL do lerd no modo local |
 | Fila / cache | Redis (`CACHE_STORE=redis`, `QUEUE_CONNECTION=redis`) + Laravel Horizon 5; sessões em arquivo (`SESSION_DRIVER=file`) |
-| Testes | Pest 4 (`pestphp/pest` + `pestphp/pest-plugin-laravel`), banco PostgreSQL `testing` |
+| Testes | Pest 4 (`pestphp/pest` + `pestphp/pest-plugin-laravel`), banco PostgreSQL `testing`; E2E com `pestphp/pest-plugin-browser` `^4.3` + Playwright `1.59.1` (Chromium) |
 | Qualidade | Laravel Pint, `tsc --noEmit` (`npm run types:check`), Vite build, GitHub Actions |
 | Ambientes | lerd local (`.lerd.yaml` versionado, domínio `*.test`, PHP 8.4/Node 22) e Sail/Docker Compose (reprodutível/CI) |
 
@@ -111,7 +111,7 @@ flowchart TB
 
     subgraph CI["GitHub Actions (.github/workflows/tests.yml)"]
         GH["ubuntu-latest<br/>PHP 8.4 + Node 22"] --> PGSVC[("service postgres:18-alpine<br/>banco testing")]
-        GH --> STEPS["composer install → .env/key → npm ci →<br/>npm run build → types:check → pint --test → pest"]
+        GH --> STEPS["composer install → .env/key → npm ci →<br/>npm run build → types:check → unit → pint --test → pest (Unit,Feature) →<br/>playwright install chromium → pest --testsuite=Browser"]
     end
 ```
 
@@ -384,15 +384,17 @@ resources/
   js/lib/reimbursement.ts   # helpers puros de formulário/validação/formatação/moeda em centavos
   css/app.css               # Tailwind 4
 tests/
-  Pest.php                  # configuração Pest (Feature/Unit estendem Tests\TestCase)
-  TestCase.php              # withoutVite() + helper Fortify
+  Pest.php                  # Pest: Feature/Unit→TestCase; Browser→BrowserTestCase + Configuration Chromium/dark
+  TestCase.php              # withoutVite() + helper Fortify (suítes Unit/Feature)
+  BrowserTestCase.php       # E2E sem withoutVite, fila database e SSR desabilitado
   Unit/                     # Example, EnumsTest, MoneyCastTest, CpfValidationTest, MoneyTest
   Unit/Domain/              # ExpenseAnalyzerTest
   Feature/                  # suíte base, Database/ConstraintsTest, Models/ModelsTest, ReimbursementRequestSeederTest
   Feature/Policies/         # ReimbursementRequestPolicyTest (matriz dono × status)
   Feature/ReimbursementRequests/ # FormRequestsTest, SaveDraftTest, SubmitRequestTest, ProcessingJobTest, RetryRequestTest
   Feature/LocalizationTest.php # defaults pt_BR/timezone, validador e fluxos Fortify
-.github/workflows/tests.yml # CI (PostgreSQL 18, PHP 8.4, Node 22)
+  Browser/                  # E2E Chromium: AuthAndAccess, Wizard, ListFiltersPolling, DetailsAndRetry, ErrorsAndResponsive
+.github/workflows/tests.yml # CI (PostgreSQL 18, PHP 8.4, Node 22, Chromium/E2E)
 compose.yaml                # Sail: app, horizon, pgsql 18, redis + healthchecks
 .lerd.yaml                  # site local lerd (reembolsos.test, PHP 8.4, Node 22)
 INSTALL.md / ARQUITETURA.md # documentação
@@ -529,7 +531,35 @@ Todas as rotas ficam em `routes/web.php` dentro de `middleware(['auth', 'verifie
 - Vitest: `resources/js/lib/__tests__/reimbursement.test.ts` (parser monetário em centavos, CPF/identificação, despesas/total/payload, datas pt-BR), `resources/js/hooks/__tests__/use-conditional-polling.test.tsx` (pausa/remoção/condição ativa, inFlight, conclusão após desativar/ocultar), `resources/js/hooks/__tests__/use-current-url.test.ts` (item ativo exato vs. pai em reembolsos) e `resources/js/components/__tests__/flash-message.test.tsx`; suíte existente permanece verde.
 - Estado validado: **435 testes / 2175 asserções** (Pest, PostgreSQL `testing`) e **163 testes** Vitest verdes; `pint --test`, `tsc`, `eslint`, `prettier`, `vite build` e `build:ssr` verdes.
 
-## 11. Fora do escopo desta issue (próxima issue)
+## 11. Testes E2E, CI com Chromium e validação manual (issue 14)
 
-- E2E com Pest Browser/MCP de navegador (fluxos principais, smoke visual) e validação final de entrega.
-- Revisão OCR final e comentários/checkboxes no GitHub (executados pela sessão responsável fora deste agente).
+### 11.1. Infraestrutura Pest Browser + Playwright (Chromium)
+
+- Dependências de desenvolvimento: `pestphp/pest-plugin-browser` `^4.3` (lock `4.3.1`, compatível com Pest 4 / PHP 8.4, exigindo `ext-sockets`) e `playwright` fixado em **`1.59.1`** no `package.json`/`package-lock.json`. O pin exato é intencional: o `playwright run-server` de versões mais novas (ex.: `1.66.1`) encerra o processo quando o Symfony Process fecha o `stdin`; com `1.59.1` o servidor permanece ativo durante a suíte.
+- `tests/Pest.php` aplica `Tests\TestCase` em `Unit`/`Feature` e `Tests\BrowserTestCase` em `Browser`, além de `Configuration` com `inChrome()`, `inDarkMode()` e `timeout(15_000)` (headless por padrão, sem headed).
+- `tests/BrowserTestCase.php` **não** chama `withoutVite()` (o E2E precisa dos assets reais do build em `public/build`), configura `queue.default=database` (submissão/retry ficam em `pending` com Job enfileirado, sem processamento síncrono) e desabilita SSR (`inertia.ssr.enabled=false`).
+- `phpunit.xml` declara as suítes `Unit`, `Feature` e `Browser`, com `defaultTestSuite="Unit,Feature"`: `php artisan test` continua independente de Chromium; o E2E roda com `php artisan test --testsuite=Browser` ou `composer test:e2e` (script que limpa config e executa a suíte Browser). O build (`npm run build`) é pré-requisito do E2E.
+- O Pest Browser inicia um servidor HTTP Laravel em processo (`LaravelHttpServer`) e o Playwright via `node_modules/.bin/playwright run-server`; cada teste usa `RefreshDatabase` no banco PostgreSQL `testing`, dados fictícios via seeders/factories, sem dados externos e sem sleeps arbitrários. Screenshots de falha vão para `tests/Browser/Screenshots/` (ignorado no Git).
+- CI (`.github/workflows/tests.yml`): mantém os passos existentes (PostgreSQL 18, PHP 8.4 com `sockets`, Node 22, build, `types:check`, Vitest, Pint, `php artisan test`) e acrescenta `npx playwright install --with-deps chromium` e `php artisan test --testsuite=Browser` após o build/testes.
+
+### 11.2. Fluxos E2E (`tests/Browser/`, 5 testes / 198 asserções)
+
+| Arquivo | Fluxo coberto |
+| --- | --- |
+| `AuthAndAccessTest.php` | Login pt-BR/dark com validação e credenciais inválidas, login demo, dashboard, logout e isolamento `demo` × `outro` na listagem. |
+| `WizardTest.php` | Asteriscos/obrigatórios, máscaras CPF/valor/data + seletor de data, total ao vivo, revisão, salvar rascunho, retomar após recarregar e enviar (`pending` + Job enfileirado). |
+| `ListFiltersPollingTest.php` | Listagem, filtro por situação, período, combinação, estado vazio, paginação e `PollingIndicator` com reload parcial (`window` preservado em ~5 s, sem recarga total). |
+| `DetailsAndRetryTest.php` | Processada com totais/despesas aprovadas/reprovadas/motivos e tentativas, falha com histórico sanitizado, diálogo “Reprocessar” (`failed → pending`) e 403 de outro usuário. |
+| `ErrorsAndResponsiveTest.php` | 404 no design system (pt-BR, dark, skip link “Pular para o conteúdo principal”) e mobile 375 px com cards, sidebar sheet e sem overflow horizontal. |
+
+### 11.3. Validação manual final (MCP `browse`, Docker Compose/Redis/Horizon)
+
+- Realizada em navegador Chromium real via MCP `browse` contra `http://localhost` (Docker Compose: `laravel.test`, `horizon`, `pgsql`, `redis`), registrada em `.design/e2e-validation-report.md` com screenshots em `.design/e2e-validation/` (ambos ignorados pelo Git).
+- Fluxos validados com PASS: login/dark; wizard com máscaras e revisão; submit → `pending` (Horizon parado brevemente para observar o estado) → retomada do Horizon → atualização automática por polling para `processed` (marcador JS preservado); `REIMBURSEMENT_SIMULATE_FAILURE=true` → 3 tentativas reais com backoff `[5,15]` (tentativas 4–6), `failed_jobs`, `Log::error`, status `failed` e histórico sanitizado; simulação desligada + retry → tentativa 7 concluída → `processed`; listagem/filtro/limpeza, detalhes com 3 motivos, isolamento `demo` × `outro`, 403 sem vazamento, 404 no design system e mobile 390×844 com sidebar sheet sem overflow.
+- Ao final, `.env` local foi restaurado com `REIMBURSEMENT_SIMULATE_FAILURE=false`, Horizon permaneceu ativo e o banco local foi recriado com `migrate:fresh --seed` (2 usuários, 7 solicitações, 0 jobs/failed jobs).
+- Observações: nenhum bug funcional da aplicação foi encontrado na validação manual; foram adicionados apenas `data-test` estáveis nos botões de reprocessar (`retry-request-button`, `confirm-retry-button`). O pin do Playwright e o passo de fechar `stdin` são a única incompatibilidade de ferramenta diagnosticada.
+
+## 12. Fora do escopo desta issue (próxima issue)
+
+- Revisão final de entrega/PR ao upstream e comentários/checkboxes no GitHub (issue `[15]`).
+- OCR final antes do push e registro de achados (executado pela sessão responsável fora deste agente).
