@@ -4,7 +4,7 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import '../css/app.css';
-import { initializeTheme } from '@/hooks/use-appearance';
+import { initializeTheme, setServerAppearance } from '@/hooks/use-appearance';
 
 const appName = import.meta.env.VITE_APP_NAME || 'Laravel';
 
@@ -16,6 +16,11 @@ createInertiaApp({
             import.meta.glob('./pages/**/*.tsx'),
         ),
     setup({ el, App, props }) {
+        setServerAppearance(
+            (props.initialPage.props as { appearance?: unknown }).appearance,
+        );
+        initializeTheme();
+
         const root = createRoot(el);
 
         root.render(
@@ -30,6 +35,3 @@ createInertiaApp({
         color: '#4B5563',
     },
 });
-
-// This will set light / dark mode on load...
-initializeTheme();

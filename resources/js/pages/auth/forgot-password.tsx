@@ -19,7 +19,7 @@ export default function ForgotPassword({ status }: { status?: string }) {
             <Head title="Forgot password" />
 
             {status && (
-                <div className="mb-4 text-center text-sm font-medium text-green-600">
+                <div className="mb-4 text-center text-sm font-medium text-success-soft-foreground">
                     {status}
                 </div>
             )}
@@ -37,19 +37,34 @@ export default function ForgotPassword({ status }: { status?: string }) {
                                     autoComplete="off"
                                     autoFocus
                                     placeholder="email@example.com"
+                                    aria-invalid={
+                                        errors.email ? true : undefined
+                                    }
+                                    aria-describedby={
+                                        errors.email
+                                            ? 'forgot-email-error'
+                                            : undefined
+                                    }
                                 />
 
-                                <InputError message={errors.email} />
+                                <InputError
+                                    id="forgot-email-error"
+                                    message={errors.email}
+                                />
                             </div>
 
                             <div className="my-6 flex items-center justify-start">
                                 <Button
-                                    className="w-full"
+                                    className="h-11 w-full"
                                     disabled={processing}
+                                    aria-busy={processing}
                                     data-test="email-password-reset-link-button"
                                 >
                                     {processing && (
-                                        <LoaderCircle className="h-4 w-4 animate-spin" />
+                                        <LoaderCircle
+                                            className="size-4 animate-spin motion-reduce:animate-none"
+                                            aria-hidden="true"
+                                        />
                                     )}
                                     Email password reset link
                                 </Button>

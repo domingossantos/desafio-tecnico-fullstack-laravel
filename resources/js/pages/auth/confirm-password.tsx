@@ -26,15 +26,27 @@ export default function ConfirmPassword() {
                                 placeholder="Password"
                                 autoComplete="current-password"
                                 autoFocus
+                                aria-invalid={
+                                    errors.password ? true : undefined
+                                }
+                                aria-describedby={
+                                    errors.password
+                                        ? 'confirm-password-error'
+                                        : undefined
+                                }
                             />
 
-                            <InputError message={errors.password} />
+                            <InputError
+                                id="confirm-password-error"
+                                message={errors.password}
+                            />
                         </div>
 
                         <div className="flex items-center">
                             <Button
-                                className="w-full"
+                                className="h-11 w-full"
                                 disabled={processing}
+                                aria-busy={processing}
                                 data-test="confirm-password-button"
                             >
                                 {processing && <Spinner />}

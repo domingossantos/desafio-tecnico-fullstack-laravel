@@ -36,12 +36,18 @@ export default function ResetPassword({ token, email }: Props) {
                                 name="email"
                                 autoComplete="email"
                                 value={email}
-                                className="mt-1 block w-full"
+                                className="block w-full"
                                 readOnly
+                                aria-invalid={errors.email ? true : undefined}
+                                aria-describedby={
+                                    errors.email
+                                        ? 'reset-email-error'
+                                        : undefined
+                                }
                             />
                             <InputError
+                                id="reset-email-error"
                                 message={errors.email}
-                                className="mt-2"
                             />
                         </div>
 
@@ -51,11 +57,22 @@ export default function ResetPassword({ token, email }: Props) {
                                 id="password"
                                 name="password"
                                 autoComplete="new-password"
-                                className="mt-1 block w-full"
+                                className="block w-full"
                                 autoFocus
                                 placeholder="Password"
+                                aria-invalid={
+                                    errors.password ? true : undefined
+                                }
+                                aria-describedby={
+                                    errors.password
+                                        ? 'reset-password-error'
+                                        : undefined
+                                }
                             />
-                            <InputError message={errors.password} />
+                            <InputError
+                                id="reset-password-error"
+                                message={errors.password}
+                            />
                         </div>
 
                         <div className="grid gap-2">
@@ -66,19 +83,30 @@ export default function ResetPassword({ token, email }: Props) {
                                 id="password_confirmation"
                                 name="password_confirmation"
                                 autoComplete="new-password"
-                                className="mt-1 block w-full"
+                                className="block w-full"
                                 placeholder="Confirm password"
+                                aria-invalid={
+                                    errors.password_confirmation
+                                        ? true
+                                        : undefined
+                                }
+                                aria-describedby={
+                                    errors.password_confirmation
+                                        ? 'reset-password-confirmation-error'
+                                        : undefined
+                                }
                             />
                             <InputError
+                                id="reset-password-confirmation-error"
                                 message={errors.password_confirmation}
-                                className="mt-2"
                             />
                         </div>
 
                         <Button
                             type="submit"
-                            className="mt-4 w-full"
+                            className="mt-4 h-11 w-full"
                             disabled={processing}
+                            aria-busy={processing}
                             data-test="reset-password-button"
                         >
                             {processing && <Spinner />}

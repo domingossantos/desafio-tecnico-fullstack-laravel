@@ -10,10 +10,10 @@ export default function AlertError({
 }) {
     return (
         <Alert variant="destructive">
-            <AlertCircleIcon />
+            <AlertCircleIcon aria-hidden="true" />
             <AlertTitle>{title || 'Something went wrong.'}</AlertTitle>
             <AlertDescription>
-                <ul className="list-inside list-disc text-sm">
+                <ul className="list-inside list-disc text-[13px]">
                     {Array.from(new Set(errors)).map((error, index) => (
                         <li key={index}>{error}</li>
                     ))}

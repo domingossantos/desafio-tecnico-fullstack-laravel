@@ -47,7 +47,7 @@ jobs:
       - name: Setup Node
         uses: actions/setup-node@v4
         with:
-          node-version: '22'
+          node-version: '22.22.2'
           cache: 'npm'
 
       - name: Cache Composer
@@ -73,6 +73,9 @@ jobs:
 
       - name: Type check
         run: npm run types:check
+
+      - name: Frontend unit tests
+        run: npm run test:unit
 
       - name: Pint
         run: vendor/bin/pint --test
