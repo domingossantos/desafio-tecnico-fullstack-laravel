@@ -1,0 +1,255 @@
+# INSTALL.md — Sistema de Solicitação e Processamento de Reembolsos
+
+> Documento de instalação e execução. Nesta issue (`[01] Infra base`) estão cobertos somente a base Laravel 12 + React/Inertia, banco PostgreSQL, Redis, Horizon, fila, build do frontend, testes, Pint, tipos e CI.
+> Regras de negócio, fluxo de reembolso, reprocessamento e credenciais de demonstração serão completados nas próximas issues (seções marcadas no final).
+
+## 1. Pré-requisitos e versões
+
+| Ferramenta | Versão / observação |
+| --- | --- |
+| PHP | `^8.3` no `composer.json`; Docker/Sail e lerd configurados com **PHP 8.4** |
+| Composer | 2.x |
+| Node.js | 22.x (`node -v` → `v22.24.0` no ambiente local validado) |
+| npm | 10+ (lockfile `package-lock.json` commitado; CI usa `npm ci`) |
+| PostgreSQL | 18 (`postgres:18-alpine`) no Sail/CI; serviço PostgreSQL do lerd (v16) no modo local |
+| Redis | `redis:alpine` no Sail; serviço Redis do lerd no modo local |
+| Laravel | 12 (`laravel/framework` `^12.0`, validado em `v12.77.0`) |
+| Inertia / React | Inertia 2 (`@inertiajs/react` `^2.3.7`), React 19 |
+| Testes | Pest 4 (`pestphp/pest` `^4.0` + `pestphp/pest-plugin-laravel` `^4.0`) |
+| Docker | Docker Engine + Compose plugin (ou Podman + `podman-compose`) para o modo Sail |
+| lerd | Opcional; ambiente local preferido neste repositório (`.lerd.yaml` versionado) |
+
+O projeto foi importado do starter kit oficial `laravel/react-starter-kit` no commit `8f79a71dd98d81eb5c2f409f3426331cc0d30ded` (último commit oficial ainda em Laravel 12). Não use `laravel new` para recriar esta base: ele atualmente instala Laravel 13.
+
+## 2. Modo 1 — lerd (desenvolvimento local preferido)
+
+O arquivo `.lerd.yaml` é **versionado** e configura o site `reembolsos.test`, PHP 8.4, Node 22, framework Laravel `12` e os serviços `postgres` e `redis` do lerd. `.lerd.local.yaml`, `.php-version` e `.node-version` são configurações pessoais/geradas e não devem ser commitados.
+
+### 2.1. Subir o lerd e registrar o site
+
+```bash
+# na raiz do repositório
+lerd start
+lerd service start postgres
+lerd service start redis
+lerd link reembolsos
+```
+
+No ambiente validado, `lerd link reembolsos` registrou o domínio `http://reembolsos.test` e os shims `php`/`node`/`composer`/`npm` passaram a usar PHP 8.4 e Node 22 para o projeto:
+
+```bash
+php -v   # PHP 8.4.x
+node -v  # v22.x
+```
+
+### 2.2. Dependências
+
+```bash
+composer install --no-interaction --prefer-dist
+npm ci
+```
+
+### 2.3. `.env` local e bancos do lerd
+
+O `.env.example` versionado é o arquivo aprovado do projeto e aponta para o Sail (`DB_HOST=pgsql`, `REDIS_HOST=redis`). Para o lerd, crie o `.env` local (não versionado) e deixe o lerd ajustar os hosts/serviços:
+
+```bash
+cp .env.example .env
+lerd env
+```
+
+O comando `lerd env` gera o `APP_KEY`, define `APP_URL=http://reembolsos.test` e troca os hosts para os containers do lerd (`DB_HOST=lerd-postgres`, `REDIS_HOST=lerd-redis`, `DB_USERNAME=postgres`, `DB_PASSWORD=lerd`, `MAIL_MAILER=smtp`/`MAIL_HOST=lerd-mailpit`). Ajuste o banco da aplicação para `laravel` (o `lerd env` tende a usar o nome do site):
+
+```dotenv
+DB_DATABASE=laravel
+```
+
+Crie os bancos `laravel` (aplicação) e `testing` (testes) no serviço PostgreSQL do lerd. Em um ambiente já pareado como o validado:
+
+```bash
+lerd db:create laravel --service postgres
+podman exec lerd-postgres psql -U postgres -c 'CREATE DATABASE testing;'
+```
+
+> O PHP do lerd roda dentro do container `lerd-php84-fpm`; por isso o `.env` local usa `DB_HOST=lerd-postgres` e `REDIS_HOST=lerd-redis`. Se você executar ferramentas diretamente no host (fora do container), use `127.0.0.1` e a porta publicada do Redis (`6380` no lerd validado). Os comandos desta seção devem ser executados pelos shims `php`/`composer`/`npm` na raiz do projeto.
+
+### 2.4. Banco, frontend e execução
+
+```bash
+php artisan migrate --seed
+
+npm run build          # obrigatório antes de abrir a UI; também gera os tipos do Wayfinder
+php artisan serve      # alternativa ao vhost do lerd; com o lerd use http://reembolsos.test
+```
+
+Abra `http://reembolsos.test` (ou o domínio mostrado por `lerd sites`). O seed inicial do starter kit cria o usuário `test@example.com` (senha `password`); credenciais oficiais de demonstração serão substituídas nas próximas issues.
+
+Worker/Horizon local (fila `redis`):
+
+```bash
+php artisan horizon
+# em outro terminal:
+php artisan horizon:status
+```
+
+### 2.5. Testes e portões no modo lerd
+
+```bash
+php artisan test
+vendor/bin/pint --test
+npm run build
+npm run types:check
+```
+
+`npm run types:check` deve rodar **depois** de `npm run build`, pois o plugin do Wayfinder gera `resources/js/actions`, `resources/js/routes` e `resources/js/wayfinder` durante o build (pastas ignoradas pelo Git).
+
+## 3. Modo 2 — Sail / Docker Compose (reprodutível / CI)
+
+O `compose.yaml` versionado define:
+
+- `laravel.test`: aplicação PHP 8.4 (Sail runtime 8.4), portas `APP_PORT` e `VITE_PORT`;
+- `horizon`: mesma imagem/volume da aplicação, comando `php artisan horizon`, iniciado após `pgsql` e `redis` saudáveis;
+- `pgsql`: `postgres:18-alpine`, volume persistente `sail-pgsql` montado em `/var/lib/postgresql` (layout do PostgreSQL 18+), porta `FORWARD_DB_PORT`, healthcheck `pg_isready`, script de init do Sail que cria o banco `testing`;
+- `redis`: `redis:alpine`, volume `sail-redis`, porta `FORWARD_REDIS_PORT`, healthcheck `redis-cli ping`.
+
+### 3.1. Preparar dependências e `.env`
+
+O `.env.example` já vem com os valores do Sail: `DB_CONNECTION=pgsql`, `DB_HOST=pgsql`, `DB_DATABASE=laravel`, `DB_USERNAME=sail`, `DB_PASSWORD=password`, `REDIS_HOST=redis`, `REDIS_PORT=6379`, `SESSION_DRIVER=file`, `CACHE_STORE=redis`, `QUEUE_CONNECTION=redis`, `APP_TIMEZONE=America/Sao_Paulo`, `REIMBURSEMENT_SIMULATE_FAILURE=false` e as portas `APP_PORT=80`, `FORWARD_DB_PORT=5432`, `FORWARD_REDIS_PORT=6379`.
+
+```bash
+cp .env.example .env
+
+# Se não houver Composer no host, instale as dependências PHP em container:
+docker run --rm \
+    -u "$(id -u):$(id -g)" \
+    -v "$(pwd):/var/www/html" \
+    -w /var/www/html \
+    laravel/sail:8.4 \
+    composer install --no-interaction --prefer-dist --optimize-autoloader
+```
+
+Com Composer local, basta `composer install --no-interaction --prefer-dist`.
+
+### 3.2. Subir os containers e configurar o banco
+
+```bash
+./vendor/bin/sail up -d
+./vendor/bin/sail artisan key:generate
+./vendor/bin/sail artisan migrate --seed
+```
+
+O serviço `pgsql` cria automaticamente o banco `laravel` e o banco `testing` (script `vendor/laravel/sail/database/pgsql/create-testing-database.sql` montado em `/docker-entrypoint-initdb.d/`). Em um volume já existente, crie o banco de testes manualmente se necessário:
+
+```bash
+./vendor/bin/sail exec pgsql createdb -U sail testing
+```
+
+### 3.3. Frontend e build
+
+```bash
+./vendor/bin/sail npm ci        # ou: ./vendor/bin/sail npm install (se precisar atualizar o lockfile)
+./vendor/bin/sail npm run build # obrigatório antes de abrir a UI e antes do types:check
+./vendor/bin/sail npm run types:check
+```
+
+Abra `http://localhost` (ou `http://localhost:APP_PORT` se alterar `APP_PORT`).
+
+### 3.4. Horizon e fila
+
+O serviço `horizon` sobe junto com `sail up -d` e executa `php artisan horizon` com a mesma imagem da aplicação. A fila padrão é `redis` (`QUEUE_CONNECTION=redis`), o cache é `redis` e as sessões são em arquivo (`SESSION_DRIVER=file`), conforme `.env.example`.
+
+```bash
+./vendor/bin/sail logs -f horizon
+./vendor/bin/sail restart horizon
+```
+
+Com `APP_ENV=local`, o painel fica disponível em `http://localhost/horizon` (ou `http://localhost:APP_PORT/horizon`). Em produção, configure o gate de autorização em `app/Providers/HorizonServiceProvider.php`.
+
+### 3.5. Testes e portões no modo Sail
+
+```bash
+./vendor/bin/sail artisan test
+./vendor/bin/sail bin pint --test
+./vendor/bin/sail npm run build
+./vendor/bin/sail npm run types:check
+```
+
+Os testes usam o banco PostgreSQL `testing` configurado em `phpunit.xml` (`DB_CONNECTION=pgsql`, `DB_DATABASE=testing`, `CACHE_STORE=array`, `SESSION_DRIVER=array`, `QUEUE_CONNECTION=sync`). Host, porta, usuário e senha vêm do ambiente (`.env` local ou variáveis do job de CI).
+
+## 4. Variáveis de ambiente relevantes
+
+| Variável | Valor em `.env.example` | Observação |
+| --- | --- | --- |
+| `APP_URL` | `http://localhost` | No lerd, `lerd env` ajusta para `http://reembolsos.test` |
+| `APP_LOCALE` / `APP_TIMEZONE` | `pt_BR` / `America/Sao_Paulo` | `config/app.php` lê `APP_TIMEZONE` (padrão `America/Sao_Paulo`) |
+| `DB_CONNECTION` | `pgsql` | PostgreSQL |
+| `DB_HOST` / `DB_PORT` | `pgsql` / `5432` | No lerd local: `lerd-postgres` (container) |
+| `DB_DATABASE` | `laravel` | Testes sobrescrevem para `testing` via `phpunit.xml` |
+| `DB_USERNAME` / `DB_PASSWORD` | `sail` / `password` | Credenciais locais de desenvolvimento do Sail |
+| `SESSION_DRIVER` | `file` | Sessões em arquivo |
+| `CACHE_STORE` | `redis` | Cache em Redis |
+| `QUEUE_CONNECTION` | `redis` | Fila em Redis; driver `sync` não é usado no fluxo de processamento |
+| `REDIS_CLIENT` / `REDIS_HOST` / `REDIS_PORT` | `phpredis` / `redis` / `6379` | No lerd local: `REDIS_HOST=lerd-redis` |
+| `REIMBURSEMENT_SIMULATE_FAILURE` | `false` | Simulação de falha técnica (regra de negócio será ligada em issue futura) |
+| `APP_PORT` / `FORWARD_DB_PORT` / `FORWARD_REDIS_PORT` | `80` / `5432` / `6379` | Portas publicadas no `compose.yaml` |
+
+Nunca commite `.env`, `.lerd.local.yaml`, `vendor/`, `node_modules/`, `public/build/` ou segredos reais.
+
+## 5. Frontend, bundle e `types:check`
+
+- O resolver do Inertia usa `import.meta.glob('./pages/**/*.tsx')` (sem `eager`), gerando um chunk separado por página. O build validado gerou 12 chunks de página (`welcome`, `login`, `register`, `dashboard`, `settings/profile`, etc.).
+- `vite.config.ts` separa o vendor em `react-vendor` (React/ReactDOM/scheduler) e `inertia-vendor` (`@inertiajs/*`) via `build.rollupOptions.output.manualChunks`, sem aumentar `chunkSizeWarningLimit`.
+- Tamanhos reais do build validado (Vite 7.3.8):
+  - entrada da aplicação `app-*.js`: **100,13 kB** (gzip 34,38 kB);
+  - `react-vendor-*.js`: **223,18 kB** (gzip 69,55 kB);
+  - `inertia-vendor-*.js`: **232,03 kB** (gzip 78,66 kB);
+  - `app-*.css`: **88,39 kB** (gzip 14,77 kB);
+  - nenhum chunk individual ultrapassa 500 kB e o aviso de tamanho do Vite não aparece. O total inicial em JS (app + vendors) é ~555 kB minificados (~183 kB gzip), dividido em três chunks.
+- Antes do `manualChunks`, a entrada `app-*.js` tinha 558,17 kB e o Vite emitia o aviso de chunk > 500 kB.
+- `npm run types:check` (`tsc --noEmit`) requer o build prévio para que os arquivos tipados do Wayfinder existam.
+
+## 6. Testes, Pest e Pint
+
+- Suíte convertida para Pest 4 (`tests/Pest.php` estende `Tests\TestCase` em `Feature` e `Unit`); todos os cenários do starter kit foram mantidos: autenticação, registro, verificação de e-mail, confirmação/reset de senha, desafio 2FA, dashboard, perfil e segurança (40 testes, 146 asserções no estado validado).
+- `tests/TestCase.php` aplica `$this->withoutVite()` no `setUp()`, então `php artisan test` não depende de `public/build` existir. Isso foi validado removendo `public/build` antes de rodar a suíte.
+- Formatação PHP: `vendor/bin/pint --test` (preset `laravel`).
+
+## 7. CI (GitHub Actions)
+
+O workflow `.github/workflows/tests.yml` roda em `push` e `pull_request`:
+
+1. serviço `postgres:18-alpine` com banco `testing`, usuário `sail`/senha `password` e healthcheck `pg_isready`;
+2. PHP 8.4 com extensões `pdo_pgsql`, `pgsql`, `redis`, `intl`, `bcmath` e `composer:v2`;
+3. Node 22 com cache de npm; cache do Composer por `composer.lock`;
+4. passos: `composer install` → `.env` + `key:generate` → `npm ci` → `npm run build` → `npm run types:check` → `vendor/bin/pint --test` → `php artisan test`.
+
+A execução real no GitHub Actions depende de fazer push; nesta execução o workflow foi apenas validado localmente (sintaxe YAML e comandos equivalentes). O ambiente de CI não usa `compose.yaml`: o PostgreSQL é um service container do próprio runner.
+
+## 8. Troubleshooting
+
+### Porta 80 em uso ou Windows/WSL2
+
+- Erro comum: `Bind for 0.0.0.0:80 failed: port is already allocated` (ou conflito com nginx/lerd/outro serviço local).
+- Solução no Sail: escolha outra porta no `.env` e ajuste a URL:
+
+  ```dotenv
+  APP_PORT=8080
+  APP_URL=http://localhost:8080
+  ```
+
+  Depois recrie os serviços: `./vendor/bin/sail up -d` (ou `./vendor/bin/sail restart`). Se mudar `APP_URL`, rode `./vendor/bin/sail artisan config:clear`.
+- Se você usa lerd ao mesmo tempo, pare o nginx do lerd (`lerd stop`) antes de subir o Sail na porta 80, ou mantenha o Sail na `8080` e acesse o lerd em `http://reembolsos.test`.
+- No Windows com WSL2, mantenha o repositório dentro do filesystem do WSL (ex.: `~/projetos/...`) para evitar lentidão/permissões; use Docker Desktop com integração WSL2 e, se `localhost` não responder, habilite *mirrored networking* ou acesse via `http://127.0.0.1:8080`. Permissões de arquivo: se houver erro de escrita em `storage/`/`bootstrap/cache`, verifique o usuário do container (`WWWUSER`/`WWWGROUP` no `.env`/Compose) e rode `./vendor/bin/sail artisan storage:link` quando aplicável.
+- Se o `pgsql` não ficar saudável, verifique `./vendor/bin/sail ps` e `./vendor/bin/sail logs pgsql`; em volumes antigos de PostgreSQL (<18), o caminho do volume mudou (`/var/lib/postgresql` no PostgreSQL 18+). Para recriar um volume de desenvolvimento: `./vendor/bin/sail down -v` (apaga os dados locais).
+
+### Redis / Horizon
+
+- `Horizon is inactive` significa apenas que o processo `php artisan horizon` não está rodando; no Sail ele é o serviço `horizon`, no lerd rode `php artisan horizon` em um terminal. Confira com `php artisan horizon:status`.
+- A fila precisa de `QUEUE_CONNECTION=redis` e `REDIS_CLIENT=phpredis`; o container PHP 8.4 do Sail e o PHP do lerd já incluem a extensão `redis`. No CI ela é instalada via `shivammathur/setup-php`.
+
+## 9. Seções a completar nas próximas issues
+
+- **Regras de negócio e fluxo de reembolsos (RF01–RF07):** a completar nas próximas issues (models, migrations, enums, Policy, Actions, wizard, listagem, detalhes, fila de processamento e `ExpenseAnalyzer`).
+- **Reprodução de falha técnica e reprocessamento (RF07):** a completar nas próximas issues (incluindo o uso de `REIMBURSEMENT_SIMULATE_FAILURE=false/true` em `APP_ENV=local`).
+- **Credenciais de demonstração e seeders fictícios:** a completar nas próximas issues. Nesta base existe apenas o seeder padrão do starter kit (`test@example.com` / `password`).
+- **Limitações conhecidas desta issue:** sem domínio de reembolso implementado; sem traduções pt_BR completas/telas de settings refinadas; sem E2E/navegador; `compose.yaml` validado por sintaxe e configuração, mas o `up` completo do Sail não foi executado neste ambiente (porta 80 ocupada pelo nginx do lerd e build de imagem Sail não realizado); o workflow de CI ainda não foi executado no GitHub (sem push nesta etapa).

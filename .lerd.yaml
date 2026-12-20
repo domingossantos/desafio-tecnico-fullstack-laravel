@@ -1,0 +1,9 @@
+domains:
+  - reembolsos
+php_version: "8.4"
+node_version: "22"
+framework: laravel
+framework_version: "12"
+services:
+  - postgres
+  - redis
