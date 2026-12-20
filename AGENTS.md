@@ -66,6 +66,7 @@ Ao fechar a issue, **abertos = 0**; não corrigidos viram limitação documentad
 ## Documentação e fechamento
 - `INSTALL.md`: instalação Sail/sem Docker, **dev local com lerd** (`lerd start`, `lerd site link`/domínio `.test`, `lerd env setup`/serviços PostgreSQL+Redis do lerd e `lerd test`), `.env` (não commitar `.lerd.local.yaml`), banco, frontend/ordem de build, fila/worker, testes, reprodução de falha técnica, credenciais demo, decisões, limitações. `ARQUITETURA.md`: fluxo, proteções, diagramas Mermaid. `.env.example` completo e sem segredos.
 - Cada issue: rodar portões; comentar ferramentas/modelos/skills + evidências + achados; PR interno `Closes #N`; squash.
+- **Sempre marcar os checkboxes da issue no GitHub** conforme conclui (`- [ ]` → `- [x]`), inclusive ao fechar: todos os itens aplicáveis marcados; itens não concluídos viram limitação comentada na issue.
 - PR final: resumo, stack, decisões/trade-offs, testes reais, limitações, tempo, **Uso de IA** e rodapé abaixo.
 
 ```markdown
