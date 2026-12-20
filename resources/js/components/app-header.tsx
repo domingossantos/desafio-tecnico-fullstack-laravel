@@ -63,12 +63,12 @@ const mainNavItems: NavItem[] = [
 const rightNavItems: NavItem[] = [
     {
         title: 'Repositório',
-        href: 'https://github.com/laravel/react-starter-kit',
+        href: 'https://github.com/skay1994/desafio-tecnico-fullstack-laravel',
         icon: Folder,
     },
     {
         title: 'Documentação',
-        href: 'https://laravel.com/docs/starter-kits#react',
+        href: 'https://github.com/skay1994/desafio-tecnico-fullstack-laravel#readme',
         icon: BookOpen,
     },
 ];

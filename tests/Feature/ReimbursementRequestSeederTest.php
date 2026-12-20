@@ -8,9 +8,12 @@ use App\Models\Expense;
 use App\Models\ProcessingAttempt;
 use App\Models\ReimbursementRequest;
 use App\Models\User;
+use Carbon\CarbonImmutable;
 use Database\Seeders\DatabaseSeeder;
+use Database\Seeders\DemoUserSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Hash;
+use Inertia\Testing\AssertableInertia as Assert;
 
 uses(RefreshDatabase::class);
 
@@ -47,14 +50,15 @@ test('credenciais demo funcionam no login', function (string $email) {
     'outro' => 'outro@example.com',
 ]);
 
-test('seeder cobre rascunho incompleto e rascunho completo com despesas', function () {
+test('seeder cobre rascunhos incompleto, completo e adicional com despesas', function () {
     $demo = User::query()->where('email', 'demo@example.com')->firstOrFail();
     $drafts = $demo->reimbursementRequests()->where('status', RequestStatus::Draft)->get();
 
-    expect($drafts)->toHaveCount(2);
+    expect($drafts)->toHaveCount(3);
 
     $incomplete = $drafts->first(fn (ReimbursementRequest $request) => $request->expenses()->count() === 0);
-    $complete = $drafts->first(fn (ReimbursementRequest $request) => $request->expenses()->count() > 0);
+    $complete = $drafts->firstWhere('justification', 'Viagem comercial para visita a cliente em Campinas.');
+    $additional = $drafts->firstWhere('justification', 'Reserva de hotel para evento interno de dezembro.');
 
     expect($incomplete)->not->toBeNull()
         ->and($incomplete->protocol)->toBeNull()
@@ -69,10 +73,23 @@ test('seeder cobre rascunho incompleto e rascunho completo com despesas', functi
         ->and($complete->total_requested)->toBe('400,00')
         ->and($complete->submitted_at)->toBeNull();
 
-    foreach ($complete->expenses as $expense) {
-        expect($expense->result)->toBeNull()
-            ->and($expense->rejection_reasons)->toBeNull()
-            ->and($expense->amount_cents)->toBeGreaterThan(0);
+    expect($additional)->not->toBeNull()
+        ->and($additional->protocol)->toBeNull()
+        ->and($additional->expenses)->toHaveCount(1)
+        ->and($additional->total_requested_cents)->toBe(35000)
+        ->and($additional->submitted_at)->toBeNull();
+
+    foreach ($drafts as $draft) {
+        expect($draft->protocol)->toBeNull()
+            ->and($draft->submitted_at)->toBeNull()
+            ->and($draft->processed_at)->toBeNull()
+            ->and($draft->processingAttempts)->toHaveCount(0);
+
+        foreach ($draft->expenses as $expense) {
+            expect($expense->result)->toBeNull()
+                ->and($expense->rejection_reasons)->toBeNull()
+                ->and($expense->amount_cents)->toBeGreaterThan(0);
+        }
     }
 });
 
@@ -178,6 +195,175 @@ test('seeder cobre solicitação com falha e três tentativas registradas', func
     }
 });
 
+test('cada usuário demo tem ao menos três solicitações em cada situação', function () {
+    $users = User::query()
+        ->whereIn('email', [DemoUserSeeder::DEMO_EMAIL, DemoUserSeeder::OTHER_EMAIL])
+        ->get();
+
+    expect($users)->toHaveCount(2);
+
+    foreach ($users as $user) {
+        foreach (RequestStatus::cases() as $status) {
+            expect($user->reimbursementRequests()->where('status', $status)->count())
+                ->toBeGreaterThanOrEqual(3, "Usuário {$user->email} sem 3 solicitações em {$status->value}");
+        }
+
+        expect($user->reimbursementRequests()->count())->toBe(15);
+    }
+});
+
+test('protocolos do seeder são únicos e sequenciais', function () {
+    $protocols = ReimbursementRequest::query()
+        ->whereNotNull('protocol')
+        ->orderBy('protocol')
+        ->pluck('protocol')
+        ->all();
+
+    $expected = collect(range(1, 24))
+        ->map(fn (int $number): string => sprintf('REQ-2026-%04d', $number))
+        ->all();
+
+    expect($protocols)->toHaveCount(24)
+        ->and(array_unique($protocols))->toHaveCount(24)
+        ->and($protocols)->toBe($expected)
+        ->and(ReimbursementRequest::query()->whereNull('protocol')->count())->toBe(6);
+});
+
+test('seeder mantém totais, contagens e estados coerentes em todos os cenários', function () {
+    $requests = ReimbursementRequest::query()
+        ->with(['expenses', 'processingAttempts'])
+        ->get();
+
+    expect($requests)->toHaveCount(30);
+
+    foreach ($requests as $request) {
+        $expenses = $request->expenses;
+        $requested = (int) $expenses->sum('amount_cents');
+
+        expect($request->total_requested_cents)->toBe($requested)
+            ->and($request->total_approved_cents)->toBeGreaterThanOrEqual(0)
+            ->and($request->total_rejected_cents)->toBeGreaterThanOrEqual(0)
+            ->and($request->approved_count)->toBeGreaterThanOrEqual(0)
+            ->and($request->rejected_count)->toBeGreaterThanOrEqual(0);
+
+        if ($request->status === RequestStatus::Processed) {
+            $approved = $expenses->where('result', ExpenseResult::Approved);
+            $rejected = $expenses->where('result', ExpenseResult::Rejected);
+
+            expect($request->total_approved_cents)->toBe((int) $approved->sum('amount_cents'))
+                ->and($request->total_rejected_cents)->toBe((int) $rejected->sum('amount_cents'))
+                ->and($request->total_approved_cents + $request->total_rejected_cents)->toBe($requested)
+                ->and($request->approved_count)->toBe($approved->count())
+                ->and($request->rejected_count)->toBe($rejected->count())
+                ->and($request->submitted_at)->not->toBeNull()
+                ->and($request->processed_at)->not->toBeNull()
+                ->and($request->processed_at->greaterThanOrEqualTo($request->submitted_at))->toBeTrue()
+                ->and($request->processingAttempts->where('status', AttemptStatus::Succeeded)->count())->toBe(1);
+
+            foreach ($expenses as $expense) {
+                expect($expense->result)->not->toBeNull();
+
+                if ($expense->result === ExpenseResult::Rejected) {
+                    expect($expense->rejection_reasons)->not->toBeEmpty();
+                } else {
+                    expect($expense->rejection_reasons)->toBeNull();
+                }
+            }
+
+            continue;
+        }
+
+        expect($request->total_approved_cents)->toBe(0)
+            ->and($request->total_rejected_cents)->toBe(0)
+            ->and($request->approved_count)->toBe(0)
+            ->and($request->rejected_count)->toBe(0);
+
+        foreach ($expenses as $expense) {
+            expect($expense->result)->toBeNull()
+                ->and($expense->rejection_reasons)->toBeNull();
+        }
+
+        if ($request->status === RequestStatus::Draft) {
+            expect($request->protocol)->toBeNull()
+                ->and($request->submitted_at)->toBeNull()
+                ->and($request->processed_at)->toBeNull()
+                ->and($request->processingAttempts)->toHaveCount(0);
+
+            continue;
+        }
+
+        expect($request->protocol)->not->toBeNull()
+            ->and($request->submitted_at)->not->toBeNull()
+            ->and($request->processed_at)->toBeNull();
+
+        if ($request->status === RequestStatus::Pending) {
+            expect($request->processingAttempts)->toHaveCount(0);
+        }
+
+        if ($request->status === RequestStatus::Processing) {
+            expect($request->processingAttempts)->toHaveCount(1)
+                ->and($request->processingAttempts->first()->attempt)->toBe(1)
+                ->and($request->processingAttempts->first()->status)->toBe(AttemptStatus::Running)
+                ->and($request->processingAttempts->first()->started_at)->not->toBeNull()
+                ->and($request->processingAttempts->first()->finished_at)->toBeNull()
+                ->and($request->processingAttempts->first()->error)->toBeNull();
+        }
+
+        if ($request->status === RequestStatus::Failed) {
+            expect($request->processingAttempts)->toHaveCount(3)
+                ->and($request->processingAttempts->pluck('attempt')->sort()->values()->all())->toBe([1, 2, 3]);
+
+            foreach ($request->processingAttempts as $attempt) {
+                expect($attempt->status)->toBe(AttemptStatus::Failed)
+                    ->and($attempt->started_at)->not->toBeNull()
+                    ->and($attempt->finished_at)->not->toBeNull()
+                    ->and($attempt->error)->not->toBeEmpty();
+            }
+        }
+    }
+});
+
+test('seeder distribui datas entre novembro e dezembro de 2026 com coerência temporal', function () {
+    $requests = ReimbursementRequest::query()->with('user')->get();
+    $start = CarbonImmutable::parse('2026-11-01 00:00:00');
+    $end = CarbonImmutable::parse('2026-12-31 23:59:59');
+
+    expect($requests->map(fn (ReimbursementRequest $request): string => $request->created_at->format('Y-m'))->unique()->sort()->values()->all())
+        ->toBe(['2026-11', '2026-12'])
+        ->and($requests->map(fn (ReimbursementRequest $request): string => $request->created_at->toDateString())->unique()->count())
+        ->toBeGreaterThanOrEqual(20);
+
+    foreach ($requests as $request) {
+        expect($request->created_at->between($start, $end))->toBeTrue()
+            ->and($request->updated_at->greaterThanOrEqualTo($request->created_at))->toBeTrue();
+
+        if ($request->submitted_at !== null) {
+            expect($request->submitted_at->greaterThanOrEqualTo($request->created_at))->toBeTrue();
+        }
+
+        if ($request->processed_at !== null) {
+            expect($request->processed_at->greaterThanOrEqualTo($request->submitted_at))->toBeTrue();
+        }
+    }
+
+    foreach ([DemoUserSeeder::DEMO_EMAIL, DemoUserSeeder::OTHER_EMAIL] as $email) {
+        $user = User::query()->where('email', $email)->firstOrFail();
+
+        foreach (RequestStatus::cases() as $status) {
+            $months = $user->reimbursementRequests()
+                ->where('status', $status)
+                ->get()
+                ->map(fn (ReimbursementRequest $request): string => $request->created_at->format('Y-m'))
+                ->unique()
+                ->sort()
+                ->values()
+                ->all();
+
+            expect($months)->toBe(['2026-11', '2026-12'], "Usuário {$email} sem novembro/dezembro em {$status->value}");
+        }
+    }
+});
+
 test('segundo usuário possui dados isolados das solicitações do usuário demo', function () {
     $demo = User::query()->where('email', 'demo@example.com')->firstOrFail();
     $other = User::query()->where('email', 'outro@example.com')->firstOrFail();
@@ -185,12 +371,116 @@ test('segundo usuário possui dados isolados das solicitações do usuário demo
     $demoRequestIds = $demo->reimbursementRequests()->pluck('uuid')->all();
     $otherRequestIds = $other->reimbursementRequests()->pluck('uuid')->all();
 
-    expect($demo->reimbursementRequests()->count())->toBe(5)
-        ->and($other->reimbursementRequests()->count())->toBe(2)
+    expect($demo->reimbursementRequests()->count())->toBe(15)
+        ->and($other->reimbursementRequests()->count())->toBe(15)
         ->and(array_intersect($demoRequestIds, $otherRequestIds))->toBe([])
         ->and($other->reimbursementRequests()->where('protocol', 'REQ-2026-0004')->exists())->toBeTrue()
         ->and($demo->reimbursementRequests()->where('protocol', 'REQ-2026-0004')->exists())->toBeFalse()
-        ->and($other->reimbursementRequests()->where('status', RequestStatus::Processed)->first()->total_approved)->toBe('80,00');
+        ->and($other->reimbursementRequests()->where('protocol', 'REQ-2026-0004')->first()->total_approved)->toBe('80,00')
+        ->and($demo->reimbursementRequests()->where('protocol', 'REQ-2026-0014')->exists())->toBeFalse()
+        ->and($other->reimbursementRequests()->where('protocol', 'REQ-2026-0014')->exists())->toBeTrue();
+});
+
+test('listagem com seed permite filtrar por situação e período', function () {
+    $demo = User::query()->where('email', DemoUserSeeder::DEMO_EMAIL)->firstOrFail();
+
+    $this->actingAs($demo);
+
+    $expectedProtocols = [
+        'pending' => ['REQ-2026-0007', 'REQ-2026-0006', 'REQ-2026-0005'],
+        'processing' => ['REQ-2026-0010', 'REQ-2026-0009', 'REQ-2026-0008'],
+        'processed' => ['REQ-2026-0002', 'REQ-2026-0001', 'REQ-2026-0011'],
+        'failed' => ['REQ-2026-0013', 'REQ-2026-0003', 'REQ-2026-0012'],
+    ];
+
+    foreach (RequestStatus::cases() as $status) {
+        $response = $this->get(route('reimbursement-requests.index', ['status' => $status->value]));
+
+        $response->assertOk()->assertInertia(function (Assert $page) use ($status, $expectedProtocols) {
+            $page->component('reimbursement-requests/index')
+                ->has('requests.data', 3)
+                ->where('requests.total', 3)
+                ->where('filters.status', $status->value)
+                ->where('requests.data', fn ($data) => collect($data)->every(
+                    fn (array $item): bool => $item['status'] === $status->value,
+                ));
+
+            if (isset($expectedProtocols[$status->value])) {
+                foreach ($expectedProtocols[$status->value] as $index => $protocol) {
+                    $page->where("requests.data.{$index}.protocol", $protocol);
+                }
+            } else {
+                foreach ([0, 1, 2] as $index) {
+                    $page->where("requests.data.{$index}.protocol", null);
+                }
+            }
+        });
+    }
+
+    $this->get(route('reimbursement-requests.index', [
+        'from' => '2026-11-01',
+        'to' => '2026-11-30',
+    ]))->assertOk()->assertInertia(fn (Assert $page) => $page
+        ->has('requests.data', 8)
+        ->where('requests.total', 8)
+        ->where('filters.from', '2026-11-01')
+        ->where('filters.to', '2026-11-30')
+        ->where('requests.data.0.protocol', 'REQ-2026-0003')
+        ->where('requests.data', fn ($data) => collect($data)->every(
+            fn (array $item): bool => str_starts_with($item['created_at'], '2026-11'),
+        ))
+    );
+
+    $this->get(route('reimbursement-requests.index', [
+        'from' => '2026-12-01',
+        'to' => '2026-12-31',
+    ]))->assertOk()->assertInertia(fn (Assert $page) => $page
+        ->has('requests.data', 7)
+        ->where('requests.total', 7)
+        ->where('requests.data.0.protocol', 'REQ-2026-0013')
+        ->where('requests.data', fn ($data) => collect($data)->every(
+            fn (array $item): bool => str_starts_with($item['created_at'], '2026-12'),
+        ))
+    );
+
+    $this->get(route('reimbursement-requests.index', [
+        'status' => 'processed',
+        'from' => '2026-12-01',
+        'to' => '2026-12-31',
+    ]))->assertOk()->assertInertia(fn (Assert $page) => $page
+        ->has('requests.data', 1)
+        ->where('requests.total', 1)
+        ->where('requests.data.0.protocol', 'REQ-2026-0002')
+        ->where('filters.status', 'processed')
+        ->where('filters.from', '2026-12-01')
+        ->where('filters.to', '2026-12-31')
+    );
+
+    $this->get(route('reimbursement-requests.index', [
+        'status' => 'pending',
+        'from' => '2026-11-01',
+        'to' => '2026-11-30',
+    ]))->assertOk()->assertInertia(fn (Assert $page) => $page
+        ->has('requests.data', 1)
+        ->where('requests.total', 1)
+        ->where('requests.data.0.protocol', 'REQ-2026-0005')
+    );
+
+    $other = User::query()->where('email', DemoUserSeeder::OTHER_EMAIL)->firstOrFail();
+
+    $this->actingAs($other)
+        ->get(route('reimbursement-requests.index', ['status' => 'pending']))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->has('requests.data', 3)
+            ->where('requests.total', 3)
+            ->where('requests.data.0.protocol', 'REQ-2026-0016')
+            ->where('requests.data.1.protocol', 'REQ-2026-0015')
+            ->where('requests.data.2.protocol', 'REQ-2026-0014')
+            ->where('requests.data', fn ($data) => collect($data)->every(
+                fn (array $item): bool => $item['status'] === 'pending' && str_starts_with((string) $item['protocol'], 'REQ-2026-001'),
+            ))
+        );
 });
 
 test('executar o seeder novamente é idempotente', function () {
@@ -199,19 +489,47 @@ test('executar o seeder novamente é idempotente', function () {
         'requests' => ReimbursementRequest::query()->orderBy('uuid')->pluck('uuid')->all(),
         'expenses' => Expense::query()->orderBy('uuid')->pluck('uuid')->all(),
         'attempts' => ProcessingAttempt::query()->orderBy('uuid')->pluck('uuid')->all(),
+        'counts' => [
+            'users' => User::count(),
+            'requests' => ReimbursementRequest::count(),
+            'expenses' => Expense::count(),
+            'attempts' => ProcessingAttempt::count(),
+            'protocols' => ReimbursementRequest::query()->whereNotNull('protocol')->count(),
+            'by_status' => ReimbursementRequest::query()
+                ->selectRaw('status, count(*) as total')
+                ->groupBy('status')
+                ->orderBy('status')
+                ->pluck('total', 'status')
+                ->all(),
+        ],
     ];
 
     $this->seed(DatabaseSeeder::class);
+
+    $counts = [
+        'users' => User::count(),
+        'requests' => ReimbursementRequest::count(),
+        'expenses' => Expense::count(),
+        'attempts' => ProcessingAttempt::count(),
+        'protocols' => ReimbursementRequest::query()->whereNotNull('protocol')->count(),
+        'by_status' => ReimbursementRequest::query()
+            ->selectRaw('status, count(*) as total')
+            ->groupBy('status')
+            ->orderBy('status')
+            ->pluck('total', 'status')
+            ->all(),
+    ];
 
     expect(User::query()->orderBy('uuid')->pluck('uuid')->all())->toBe($snapshot['users'])
         ->and(ReimbursementRequest::query()->orderBy('uuid')->pluck('uuid')->all())->toBe($snapshot['requests'])
         ->and(Expense::query()->orderBy('uuid')->pluck('uuid')->all())->toBe($snapshot['expenses'])
         ->and(ProcessingAttempt::query()->orderBy('uuid')->pluck('uuid')->all())->toBe($snapshot['attempts'])
-        ->and(User::count())->toBe(2)
-        ->and(ReimbursementRequest::count())->toBe(7)
-        ->and(Expense::count())->toBe(13)
-        ->and(ProcessingAttempt::count())->toBe(6)
-        ->and(ReimbursementRequest::query()->whereNotNull('protocol')->count())->toBe(4);
+        ->and($counts)->toBe($snapshot['counts'])
+        ->and($counts['users'])->toBe(2)
+        ->and($counts['requests'])->toBe(30)
+        ->and($counts['expenses'])->toBe(53)
+        ->and($counts['attempts'])->toBe(30)
+        ->and($counts['protocols'])->toBe(24);
 
     $demo = User::query()->where('email', 'demo@example.com')->firstOrFail();
 

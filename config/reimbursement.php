@@ -9,7 +9,8 @@ return [
     |
     | Quando habilitada, o processamento assíncrono lança uma falha técnica
     | proposital para demonstrar o fluxo de tentativas, falha definitiva e
-    | reprocessamento manual (RF07). Deve permanecer desligada em produção.
+    | reprocessamento manual (RF07). A flag só é honrada fora de produção
+    | (ProcessRequest ignora a simulação quando app()->isProduction()).
     |
     */
 

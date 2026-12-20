@@ -31,6 +31,8 @@ function frExpense(array $overrides = []): array
 
 function frValidate(FormRequest $request, array $data): LaravelValidator
 {
+    $request->merge($data);
+
     return Validator::make($data, $request->rules(), $request->messages(), $request->attributes());
 }
 
@@ -59,6 +61,55 @@ test('SaveDraftRequest aceita identificação válida e despesas opcionais', fun
     expect($validator->errors()->all())->toBe([])
         ->and($validator->passes())->toBeTrue();
 })->with('payloads válidos de rascunho');
+
+test('SaveDraftRequest aceita etapa opcional do wizard entre 1 e 3', function () {
+    foreach ([1, 2, '1', '2'] as $step) {
+        foreach ([frIdentification(['step' => $step]), frIdentification(['step' => $step, 'expenses' => []]), frIdentification(['step' => $step, 'expenses' => null])] as $payload) {
+            expect(frValidate(new SaveDraftRequest, $payload)->passes())->toBeTrue();
+        }
+    }
+
+    foreach ([frIdentification(['step' => 3]), frIdentification(['step' => '3', 'expenses' => []]), frIdentification(['step' => 3, 'expenses' => null])] as $payload) {
+        $validator = frValidate(new SaveDraftRequest, $payload);
+
+        expect($validator->fails())->toBeTrue()
+            ->and($validator->errors()->first('expenses'))->toBe('O campo despesas é obrigatório.');
+    }
+
+    foreach ([3, '3'] as $step) {
+        $validator = frValidate(new SaveDraftRequest, frIdentification([
+            'step' => $step,
+            'expenses' => [frExpense()],
+        ]));
+
+        expect($validator->errors()->all())->toBe([])
+            ->and($validator->passes())->toBeTrue();
+    }
+
+    $invalidRange = frValidate(new SaveDraftRequest, frIdentification(['step' => 4]));
+    $invalidType = frValidate(new SaveDraftRequest, frIdentification(['step' => 'abc']));
+
+    expect($invalidRange->errors()->first('step'))->toBe('O campo etapa deve estar entre 1 e 3.')
+        ->and($invalidType->errors()->first('step'))->toBe('O campo etapa deve ser um número inteiro.');
+});
+
+test('SaveDraftRequest na etapa 3 valida despesas e exige ao menos uma válida', function () {
+    $emptyList = frValidate(new SaveDraftRequest, frIdentification(['step' => 3, 'expenses' => []]));
+    $missingExpenses = frValidate(new SaveDraftRequest, frIdentification(['step' => 3]));
+    $invalidExpense = frValidate(new SaveDraftRequest, frIdentification([
+        'step' => 3,
+        'expenses' => [frExpense(['receipt_number' => null])],
+    ]));
+    $notList = frValidate(new SaveDraftRequest, frIdentification([
+        'step' => 3,
+        'expenses' => 'nao-e-lista',
+    ]));
+
+    expect($emptyList->errors()->first('expenses'))->toBe('O campo despesas é obrigatório.')
+        ->and($missingExpenses->errors()->first('expenses'))->toBe('O campo despesas é obrigatório.')
+        ->and($invalidExpense->errors()->first('expenses.0.receipt_number'))->toBe('O campo número do comprovante é obrigatório.')
+        ->and($notList->errors()->first('expenses'))->toBe('O campo despesas deve ser uma lista.');
+});
 
 test('SaveDraftRequest exige todos os campos de identificação', function () {
     $validator = frValidate(new SaveDraftRequest, []);

@@ -3,6 +3,7 @@
 namespace App\Jobs;
 
 use App\Actions\ReimbursementRequests\ProcessRequest;
+use App\Enums\AttemptStatus;
 use App\Enums\RequestStatus;
 use App\Models\ReimbursementRequest;
 use Illuminate\Bus\Queueable;
@@ -13,6 +14,7 @@ use Illuminate\Queue\Middleware\WithoutOverlapping;
 use Illuminate\Queue\SerializesModels;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Str;
 use Throwable;
 
 class ProcessReimbursementRequest implements ShouldQueue
@@ -61,14 +63,20 @@ class ProcessReimbursementRequest implements ShouldQueue
      * Executado pelo worker quando o job esgota as tentativas automáticas.
      *
      * Nunca sobrescreve solicitações já processadas e não apaga o histórico
-     * de tentativas; apenas registra a falha técnica definitiva.
+     * de tentativas; encerra tentativas `running` órfãs e registra a falha
+     * técnica definitiva.
      */
     public function failed(Throwable $exception): void
     {
         $previousStatus = 'não encontrada';
         $updatedToFailed = false;
 
-        DB::transaction(function () use (&$previousStatus, &$updatedToFailed): void {
+        $message = trim($exception->getMessage()) !== ''
+            ? $exception->getMessage()
+            : $exception::class;
+        $error = Str::limit($message, 5000, '');
+
+        DB::transaction(function () use (&$previousStatus, &$updatedToFailed, $error): void {
             $request = ReimbursementRequest::query()
                 ->whereKey($this->requestUuid)
                 ->lockForUpdate()
@@ -83,6 +91,17 @@ class ProcessReimbursementRequest implements ShouldQueue
             if (in_array($request->status, [RequestStatus::Pending, RequestStatus::Processing], true)) {
                 $request->forceFill(['status' => RequestStatus::Failed])->save();
                 $updatedToFailed = true;
+
+                $finishedAt = now();
+
+                $request->processingAttempts()
+                    ->where('status', AttemptStatus::Running->value)
+                    ->update([
+                        'status' => AttemptStatus::Failed->value,
+                        'finished_at' => $finishedAt,
+                        'error' => $error,
+                        'updated_at' => $finishedAt,
+                    ]);
             }
         });
 

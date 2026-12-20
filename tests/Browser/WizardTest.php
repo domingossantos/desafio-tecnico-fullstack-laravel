@@ -8,7 +8,7 @@ use Illuminate\Support\Facades\DB;
 
 uses(RefreshDatabase::class);
 
-test('fluxo do wizard: validação, máscaras, rascunho, retomada, revisão e envio', function () {
+test('fluxo do wizard: validação, máscaras, salvamento automático, retomada de etapa e envio', function () {
     $user = User::factory()->create([
         'name' => 'Ana Teste',
         'email' => 'ana@example.com',
@@ -34,7 +34,18 @@ test('fluxo do wizard: validação, máscaras, rascunho, retomada, revisão e en
         ->fill('#department', 'Financeiro')
         ->fill('#justification', 'Viagem a trabalho para reunião comercial.')
         ->click('Avançar')
-        ->assertSee('Despesa 1')
+        ->assertSee('Despesa 1');
+
+    $draft = ReimbursementRequest::query()
+        ->where('user_id', $user->uuid)
+        ->firstOrFail();
+
+    expect(ReimbursementRequest::query()->where('user_id', $user->uuid)->count())->toBe(1)
+        ->and($draft->status)->toBe(RequestStatus::Draft)
+        ->and($draft->expenses()->count())->toBe(0);
+
+    $page->assertPathIs("/reimbursement-requests/{$draft->uuid}/edit")
+        ->assertQueryStringHas('step', '2')
         ->click('Revisar')
         ->assertSee('Adicione pelo menos uma despesa para continuar.')
         ->click('#expense-expense-initial-0-category')
@@ -58,34 +69,28 @@ test('fluxo do wizard: validação, máscaras, rascunho, retomada, revisão e en
         ->assertSee('REC-E2E-001')
         ->assertSee('Observação E2E')
         ->assertScript("document.body.textContent.includes('150,00')")
-        ->click('Salvar rascunho')
-        ->assertSee('Rascunho salvo com sucesso.');
+        ->assertPathIs("/reimbursement-requests/{$draft->uuid}/edit")
+        ->assertQueryStringHas('step', '3');
 
-    $draft = ReimbursementRequest::query()
-        ->where('user_id', $user->uuid)
-        ->firstOrFail();
+    $updatedDraft = $draft->fresh();
 
-    expect($draft->status)->toBe(RequestStatus::Draft)
-        ->and($draft->getKey())->toBeString()
-        ->and($draft->expenses()->count())->toBe(1);
+    expect(ReimbursementRequest::query()->where('user_id', $user->uuid)->count())->toBe(1)
+        ->and($updatedDraft->status)->toBe(RequestStatus::Draft)
+        ->and($updatedDraft->expenses()->count())->toBe(1)
+        ->and($updatedDraft->total_requested_cents)->toBe(15000);
 
-    $page->assertPathIs("/reimbursement-requests/{$draft->uuid}/edit");
+    $page->click('Salvar rascunho')
+        ->assertSee('Rascunho atualizado com sucesso.')
+        ->assertPathIs("/reimbursement-requests/{$draft->uuid}/edit")
+        ->assertQueryStringHas('step', '3');
 
-    $page = visit(route('reimbursement-requests.edit', $draft->uuid, false));
+    expect(ReimbursementRequest::query()->where('user_id', $user->uuid)->count())->toBe(1);
+
+    $page = visit("/reimbursement-requests/{$draft->uuid}/edit?step=3");
 
     $page->assertSee('Editar rascunho')
-        ->assertValue('#requester_name', 'Ana Teste')
-        ->assertValue('#cpf', '529.982.247-25')
-        ->assertValue('#email', 'ana@example.com')
-        ->assertValue('#department', 'Financeiro')
-        ->assertValue('#justification', 'Viagem a trabalho para reunião comercial.')
-        ->click('Avançar')
-        ->assertSee('Alimentação')
-        ->assertValue('[name="expenses[0][description]"]', 'Almoço em viagem')
-        ->assertValue('[name="expenses[0][spent_on]"]', '01/12/2026')
-        ->assertValue('[name="expenses[0][amount]"]', '150,00')
-        ->assertValue('[name="expenses[0][receipt_number]"]', 'REC-E2E-001')
-        ->click('Revisar')
+        ->assertSee('Confira os dados do solicitante.')
+        ->assertSee('529.982.247-25')
         ->assertSee('Almoço em viagem')
         ->assertSee('150,00')
         ->click('Enviar para processamento')

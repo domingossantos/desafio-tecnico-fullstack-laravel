@@ -15,10 +15,12 @@ import {
     isoToBrDate,
     isValidCpf,
     isValidIsoDate,
+    normalizeWizardStep,
     parseBrlToCents,
     resolveActionError,
     validateExpenseRow,
     validateIdentification,
+    withWizardStep,
 } from '@/lib/reimbursement';
 import type { ExpenseFormRow } from '@/lib/reimbursement';
 
@@ -62,6 +64,41 @@ describe('parseBrlToCents', () => {
         expect(parseBrlToCents('1.000.000.000,00')).toBe(100_000_000_000);
         expect(parseBrlToCents('1.000.000.000,01')).toBe(100_000_000_001);
         expect(parseBrlToCents('99999999999999999999')).toBeNull();
+    });
+});
+
+describe('etapa do wizard na query string', () => {
+    it.each([
+        [1, 1],
+        [2, 2],
+        [3, 3],
+        [0, 1],
+        [4, 1],
+        ['2', 2],
+        ['abc', 1],
+        [undefined, 1],
+        [null, 1],
+        [2.5, 1],
+    ])('normaliza %s para a etapa %i', (input, expected) => {
+        expect(normalizeWizardStep(input)).toBe(expected);
+    });
+
+    it('atualiza step preservando demais parâmetros e hash', () => {
+        expect(withWizardStep('/reimbursement-requests/abc/edit', 2)).toBe(
+            '/reimbursement-requests/abc/edit?step=2',
+        );
+        expect(
+            withWizardStep(
+                '/reimbursement-requests/abc/edit?origem=lista&step=1#revisao',
+                3,
+            ),
+        ).toBe('/reimbursement-requests/abc/edit?origem=lista&step=3#revisao');
+        expect(
+            withWizardStep(
+                'http://reembolsos.test/reimbursement-requests/abc/edit?step=2',
+                9,
+            ),
+        ).toBe('http://reembolsos.test/reimbursement-requests/abc/edit?step=1');
     });
 });
 

@@ -22,6 +22,13 @@ use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 use Inertia\Response;
 
+/**
+ * Fluxo HTTP/Inertia das solicitações e wizard em três etapas.
+ *
+ * O wizard aceita `?step=1|2|3` em `create`/`edit` e recebe a prop Inertia
+ * `step`; `store`/`update` validam `step` opcional (1..3) e redirecionam de
+ * volta para `edit` com o mesmo `?step=`, permitindo retomar a etapa atual.
+ */
 class ReimbursementRequestController extends Controller
 {
     private const PER_PAGE = 10;
@@ -82,14 +89,19 @@ class ReimbursementRequestController extends Controller
                 'email' => $user->email,
             ],
             ...$this->formOptions(),
+            'step' => $this->resolveWizardStep($request),
         ]);
     }
 
     public function store(SaveDraftRequest $request, SaveDraft $saveDraft): RedirectResponse
     {
-        $draft = $saveDraft->handle($request->user(), null, $request->validated());
+        $data = $request->validated();
+        $step = $data['step'] ?? null;
+        unset($data['step']);
 
-        return to_route('reimbursement-requests.edit', $draft->getKey())
+        $draft = $saveDraft->handle($request->user(), null, $data);
+
+        return $this->redirectToDraft($draft, $step)
             ->with('status', 'Rascunho salvo com sucesso.');
     }
 
@@ -107,6 +119,7 @@ class ReimbursementRequestController extends Controller
                 'email' => $request->user()->email,
             ],
             ...$this->formOptions(),
+            'step' => $this->resolveWizardStep($request),
         ]);
     }
 
@@ -117,9 +130,13 @@ class ReimbursementRequestController extends Controller
     ): RedirectResponse {
         Gate::forUser($request->user())->authorize('update', $reimbursementRequest);
 
-        $draft = $saveDraft->handle($request->user(), $reimbursementRequest, $request->validated());
+        $data = $request->validated();
+        $step = $data['step'] ?? null;
+        unset($data['step']);
 
-        return to_route('reimbursement-requests.edit', $draft->getKey())
+        $draft = $saveDraft->handle($request->user(), $reimbursementRequest, $data);
+
+        return $this->redirectToDraft($draft, $step)
             ->with('status', 'Rascunho atualizado com sucesso.');
     }
 
@@ -312,5 +329,35 @@ class ReimbursementRequestController extends Controller
             ],
             RequestStatus::cases(),
         );
+    }
+
+    /**
+     * Resolve a etapa atual do wizard (1 a 3) a partir de `?step=`.
+     * Valores ausentes ou fora do intervalo caem na primeira etapa.
+     */
+    private function resolveWizardStep(Request $request): int
+    {
+        return $this->normalizeWizardStep($request->query('step')) ?? 1;
+    }
+
+    private function normalizeWizardStep(mixed $step): ?int
+    {
+        if (in_array($step, [1, 2, 3], true) || in_array($step, ['1', '2', '3'], true)) {
+            return (int) $step;
+        }
+
+        return null;
+    }
+
+    private function redirectToDraft(ReimbursementRequest $draft, mixed $step): RedirectResponse
+    {
+        $parameters = ['reimbursementRequest' => $draft->getKey()];
+        $normalizedStep = $this->normalizeWizardStep($step);
+
+        if ($normalizedStep !== null) {
+            $parameters['step'] = $normalizedStep;
+        }
+
+        return to_route('reimbursement-requests.edit', $parameters);
     }
 }

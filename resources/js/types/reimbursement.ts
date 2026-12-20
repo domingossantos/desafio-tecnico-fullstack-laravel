@@ -46,6 +46,28 @@ export type ReimbursementRequestSummary = {
     expenses_count: number;
 };
 
+export type DashboardOverview = {
+    counts: {
+        total: number;
+        draft: number;
+        pending: number;
+        processing: number;
+        in_progress: number;
+        processed: number;
+        failed: number;
+    };
+    totals: {
+        requested_cents: number;
+        approved_cents: number;
+        rejected_cents: number;
+    };
+    recentRequests: ReimbursementRequestSummary[];
+};
+
+export type DashboardPageProps = {
+    overview: DashboardOverview;
+};
+
 export type ReimbursementExpenseFormData = {
     category: string;
     description: string;
@@ -131,4 +153,6 @@ export type ReimbursementFormPageProps = {
     defaults: ReimbursementFormDefaults;
     categoryOptions: SelectOption[];
     amountLimitLabel: string;
+    /** Etapa atual (1 a 3) restaurada de `?step=` pelo controller. */
+    step: number;
 };

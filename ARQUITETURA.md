@@ -1,19 +1,19 @@
 # ARQUITETURA.md — Sistema de Solicitação e Processamento de Reembolsos
 
-> Documento atualizado até a issue `[14] E2E e validação manual` (suíte Pest Browser/Playwright Chromium, fluxos E2E, CI com Chromium e validação manual com Redis/Horizon). As etapas anteriores foram entregues nas issues `[01] Infra base`, `[03] Modelo de dados`, `[05] Domínio puro`, `[07] Policy pt_BR/timezone`, `[08] Padrão visual`, `[10] Núcleo backend, Job e reprocessamento` e `[12] Fluxo HTTP/Inertia de solicitações`.
-> A aplicação contém a base do starter kit oficial Laravel 12 + React/Inertia (autenticação, dashboard e settings), a infraestrutura PostgreSQL/Redis/Horizon, o ambiente local lerd, o build com code-splitting, a suíte Pest 4 (Unit/Feature) e E2E (Pest Browser/Playwright Chromium), a CI, a camada de dados do domínio de reembolsos, as regras puras de validação/RF04, a Policy de solicitação, a localização pt_BR/timezone, o **núcleo backend** de validação/aplicação/fila e o **fluxo HTTP/Inertia completo** de solicitações.
-> A revisão final de entrega/PR ao upstream fica para a issue `[15]`; os diagramas abaixo distinguem o que já existe do que ainda está planejado.
+> Documento atualizado no estado final do projeto, consolidando as issues `[01] Infra base`, `[03] Modelo de dados`, `[05] Domínio puro`, `[07] Policy pt_BR/timezone`, `[08] Padrão visual`, `[10] Núcleo backend`, `[12] Fluxo HTTP/Inertia` e `[14] E2E`, além dos ajustes finais em `feat/novos-recursos` (painel real, login/redirect da raiz, wizard com salvamento automático e retomada `?step=1|2|3`, validação da etapa 3, guard de simulação fora de produção, seeders ampliados, `failed()` encerrando tentativa `running` e teste real de concorrência com dois workers).
+> A aplicação contém a base do starter kit oficial Laravel 12 + React/Inertia (autenticação, dashboard real e settings), a infraestrutura PostgreSQL/Redis/Horizon, o ambiente local lerd, o build com code-splitting, a suíte Pest 4 (Unit/Feature) e E2E (Pest Browser/Playwright Chromium), a CI, a camada de dados do domínio de reembolsos, as regras puras de validação/RF04, a Policy de solicitação, a localização pt_BR/timezone, o **núcleo backend** de validação/aplicação/fila e o **fluxo HTTP/Inertia completo** de solicitações.
+> Estado do repositório nesta entrega: branch local `feat/novos-recursos` (não publicada), PR interno `#17` aberto e não mergeado e PR final ao upstream ainda não aberto. Os diagramas e seções abaixo descrevem o estado implementado; decisões, rastreabilidade RF01–RF07, validação final e limitações conhecidas estão nas seções 12 e 13.
 
 ## 1. Stack e decisões travadas
 
 | Camada | Tecnologia |
 | --- | --- |
-| Backend | PHP 8.4 no ambiente (`"php": "^8.3"` no `composer.json`), Laravel 12 (`laravel/framework ^12.0`) |
+| Backend | PHP 8.4 no ambiente (`"php": "^8.3"` no `composer.json`), Laravel 12 (`laravel/framework ^12.0`; lock `v12.77.0`) |
 | Frontend | React 19 + Inertia 2 + TypeScript + Tailwind CSS 4 + shadcn/ui + Wayfinder, Vite 7 |
-| Autenticação | Laravel Fortify (`laravel/fortify ^1.30`), starter kit oficial `laravel/react-starter-kit` no commit `8f79a71dd98d81eb5c2f409f3426331cc0d30ded` |
+| Autenticação | Laravel Fortify (`laravel/fortify ^1.30`; lock `1.45.0`), starter kit oficial `laravel/react-starter-kit` no commit `8f79a71dd98d81eb5c2f409f3426331cc0d30ded` |
 | Banco | PostgreSQL 18 no Sail/CI (`postgres:18-alpine`); PostgreSQL do lerd no modo local |
-| Fila / cache | Redis (`CACHE_STORE=redis`, `QUEUE_CONNECTION=redis`) + Laravel Horizon 5; sessões em arquivo (`SESSION_DRIVER=file`) |
-| Testes | Pest 4 (`pestphp/pest` + `pestphp/pest-plugin-laravel`), banco PostgreSQL `testing`; E2E com `pestphp/pest-plugin-browser` `^4.3` + Playwright `1.59.1` (Chromium) |
+| Fila / cache | Redis (`CACHE_STORE=redis`, `QUEUE_CONNECTION=redis`) + Laravel Horizon 5 (`5.52.0`); sessões em arquivo (`SESSION_DRIVER=file`) |
+| Testes | Pest 4.7.8 (`pestphp/pest` `^4.0`), `pestphp/pest-plugin-laravel` 4.1.0, banco PostgreSQL `testing`; E2E com `pestphp/pest-plugin-browser` 4.3.1 (`^4.3`) + Playwright `1.59.1` (Chromium) |
 | Qualidade | Laravel Pint, `tsc --noEmit` (`npm run types:check`), Vite build, GitHub Actions |
 | Ambientes | lerd local (`.lerd.yaml` versionado, domínio `*.test`, PHP 8.4/Node 22) e Sail/Docker Compose (reprodutível/CI) |
 
@@ -24,11 +24,11 @@
 3. **Testes independentes de manifest**: `tests/TestCase.php` chama `$this->withoutVite()` no `setUp()`. Validado com `public/build` removido antes de `php artisan test`; o build foi refeito depois para uso manual.
 4. **PostgreSQL 18 no Compose**: o volume persistente `sail-pgsql` é montado em `/var/lib/postgresql` (mudança do PostgreSQL 18+, cujo `PGDATA` fica em `/var/lib/postgresql/18/docker`). O script `vendor/laravel/sail/database/pgsql/create-testing-database.sql` cria automaticamente o banco `testing` na inicialização do volume.
 5. **Horizon em serviço próprio**: `compose.yaml` tem `laravel.test` (app), `horizon` (mesma imagem/build, comando `php artisan horizon`), `pgsql` (`postgres:18-alpine`), `redis` (`redis:alpine`), com healthchecks e `depends_on` por `condition: service_healthy`. Portas configuráveis por `APP_PORT`, `FORWARD_DB_PORT` e `FORWARD_REDIS_PORT`.
-6. **Sessão em arquivo, cache e fila em Redis**: `.env.example` aprovado preservado com `SESSION_DRIVER=file`, `CACHE_STORE=redis`, `QUEUE_CONNECTION=redis`, `REDIS_CLIENT=phpredis`, `DB_CONNECTION=pgsql`, `APP_TIMEZONE=America/Sao_Paulo` e `REIMBURSEMENT_SIMULATE_FAILURE=false`. A fila `redis` é obrigatória no fluxo de processamento futuro; `sync` fica restrito aos testes (`phpunit.xml`).
+6. **Sessão em arquivo, cache e fila em Redis**: `.env.example` aprovado preservado com `SESSION_DRIVER=file`, `CACHE_STORE=redis`, `QUEUE_CONNECTION=redis`, `REDIS_CLIENT=phpredis`, `DB_CONNECTION=pgsql`, `APP_TIMEZONE=America/Sao_Paulo` e `REIMBURSEMENT_SIMULATE_FAILURE=false`. A fila `redis` é a configuração de runtime do fluxo de processamento (Redis + Horizon); `sync` fica restrito ao default dos testes (`phpunit.xml`) e os testes de processamento sobrescrevem para `database` com worker real.
 7. **`config/app.php` lê `APP_TIMEZONE`** (padrão `America/Sao_Paulo`), com `APP_LOCALE=pt_BR` e `APP_FAKER_LOCALE=pt_BR` vindos do `.env`.
 8. **Code-splitting real no frontend**: páginas carregadas por `import.meta.glob('./pages/**/*.tsx')` (sem `eager`) e `manualChunks` no `vite.config.ts` separando `react-vendor` e `inertia-vendor`. Nenhum chunk individual passou de 500 kB no build validado (detalhes em `INSTALL.md`), sem aumentar `chunkSizeWarningLimit`.
 9. **Ambiente local lerd versionado** via `.lerd.yaml` (`reembolsos.test`, PHP 8.4, Node 22, Laravel 12, serviços `postgres` + `redis`), mantendo `.lerd.local.yaml` pessoal fora do Git. O `.env.example` continua orientado ao Sail; o `.env` local do lerd não é versionado.
-10. **CI em GitHub Actions** (`.github/workflows/tests.yml`) em push/PR com PostgreSQL 18 como service container, PHP 8.4 (extensões `pdo_pgsql`, `pgsql`, `redis`, `intl`, `bcmath`), Node 22, caches de Composer/npm e os passos de instalação, `.env`/`APP_KEY`, build, `types:check`, Pint e Pest.
+10. **CI em GitHub Actions** (`.github/workflows/tests.yml`) em push/PR, runner `ubuntu-24.04`, `timeout-minutes: 20`, `permissions: contents: read` e `concurrency` com `cancel-in-progress: true`, com PostgreSQL 18 como service container, PHP 8.4 (extensões `pdo_pgsql`, `pgsql`, `redis`, `intl`, `bcmath` e `sockets`), Node `22.22.2`, caches de Composer/npm e os passos de instalação, `.env`/`APP_KEY`, build, `types:check`, Vitest, Pint, Pest e Chromium/E2E.
 
 ## 2. Fluxo de uma requisição web
 
@@ -57,7 +57,7 @@ flowchart LR
 
 ## 3. Processamento assíncrono (RF03/RF07)
 
-Fluxo implementado na issue 10 (núcleo backend): `SubmitRequest`/`RetryRequest` persistem o status e despacham `ProcessReimbursementRequest` com `afterCommit()`; o worker executa `ProcessRequest` com `lockForUpdate`, registra `ProcessingAttempt` e persiste a análise RF04 do `ExpenseAnalyzer` puro (seção 6). A infraestrutura de fila Redis + Horizon já está pronta para runtime; os testes usam `QUEUE_CONNECTION=database` com worker real.
+Fluxo implementado nas issues 10/12: `SubmitRequest`/`RetryRequest` persistem o status e despacham `ProcessReimbursementRequest` com `afterCommit()`; o worker executa `ProcessRequest` com `lockForUpdate`, registra `ProcessingAttempt` e persiste a análise RF04 do `ExpenseAnalyzer` puro (seção 6). A infraestrutura de fila Redis + Horizon é o runtime configurado; a simulação de falha só é honrada fora de produção (`! app()->isProduction()`); os testes de processamento usam `QUEUE_CONNECTION=database` com worker real, incluindo dois workers concorrentes (`ProcessingConcurrencyTest`).
 
 ```mermaid
 flowchart LR
@@ -110,8 +110,8 @@ flowchart TB
     end
 
     subgraph CI["GitHub Actions (.github/workflows/tests.yml)"]
-        GH["ubuntu-latest<br/>PHP 8.4 + Node 22"] --> PGSVC[("service postgres:18-alpine<br/>banco testing")]
-        GH --> STEPS["composer install → .env/key → npm ci →<br/>npm run build → types:check → unit → pint --test → pest (Unit,Feature) →<br/>playwright install chromium → pest --testsuite=Browser"]
+        GH["ubuntu-24.04 (20 min)<br/>PHP 8.4 + Node 22.22.2"] --> PGSVC[("service postgres:18-alpine<br/>banco testing")]
+        GH --> STEPS["composer install → .env/key → npm ci →<br/>npm run build → types:check → unit → pint --test → pest (Unit,Feature) →<br/>npx playwright install --with-deps chromium → pest --testsuite=Browser"]
     end
 ```
 
@@ -278,10 +278,10 @@ Todos os enums são backed strings em `app/Enums` com valores estáveis em ingl�
 - `DemoUserSeeder` (idempotente por e-mail) cria usuários fictícios verificados:
   - `demo@example.com` / `password` — Maria Fernanda Lima;
   - `outro@example.com` / `password` — João Pedro Almeida.
-- `ReimbursementRequestSeeder` (idempotente por chave natural: `protocol` quando existe, ou `user_id` + snapshot/justificativa nos rascunhos; despesas por descrição; tentativas por `(request, attempt)`) cria dados coerentes por usuário:
-  - demo: rascunho incompleto (0 despesas), rascunho completo (2 despesas), processada com o exemplo do README (`REQ-2026-0001`: 150+250+700+250 → solicitado 1.350,00, aprovado 650,00, reprovado 700,00, 3 aprovadas/1 reprovada), processada com os 3 motivos de reprovação (`REQ-2026-0002`: valor acima do limite, data posterior ao processamento, comprovante repetido em duas despesas), falha com 3 tentativas (`REQ-2026-0003`);
-  - outro: solicitação processada (`REQ-2026-0004`) e rascunho incompleto, provando isolamento entre usuários.
-- `DatabaseSeeder` chama `DemoUserSeeder` e `ReimbursementRequestSeeder`. Executar `php artisan db:seed` repetidamente não duplica registros (7 solicitações, 13 despesas, 6 tentativas, 2 usuários).
+- `ReimbursementRequestSeeder` (idempotente por chave natural: `protocol` quando existe, ou `user_id` + snapshot/justificativa nos rascunhos; despesas por descrição; tentativas por `(request, attempt)`) cria 15 solicitações para cada usuário demo — **3 em cada `RequestStatus`** (`draft`, `pending`, `processing`, `processed`, `failed`) — com protocolos únicos `REQ-2026-0001`..`REQ-2026-0024` (rascunhos sem protocolo), datas `created_at`/`updated_at` variadas entre novembro e dezembro de 2026 (cada situação de cada usuário tem cenários nos dois meses), `submitted_at`/`processed_at` coerentes com `created_at` e despesas/totais/contagens em centavos:
+  - demo (`demo@example.com`): 3 rascunhos (incompleto com 0 despesas, completo com 2 despesas e adicional com 1), 3 pendentes (`REQ-2026-0005`..`0007`, despesas sem resultado), 3 em processamento (`REQ-2026-0008`..`0010`, tentativa `running` e despesas sem resultado), 3 processadas (`REQ-2026-0001` com o exemplo do README — 150+250+700+250 → solicitado 1.350,00, aprovado 650,00, reprovado 700,00, 3 aprovadas/1 reprovada; `REQ-2026-0002` com os 3 motivos de reprovação; `REQ-2026-0011` com aprovadas e uma reprovada por valor) e 3 em falha (`REQ-2026-0003`, `0012` e `0013`, cada uma com 3 tentativas `failed` com erro e despesas sem resultado);
+  - outro (`outro@example.com`): 3 rascunhos, 3 pendentes (`REQ-2026-0014`..`0016`), 3 em processamento (`REQ-2026-0017`..`0019`), 3 processadas (`REQ-2026-0004`, `0020` e `0021`, com resultados/motivos/totais coerentes) e 3 em falha (`REQ-2026-0022`..`0024`, com 3 tentativas cada), provando isolamento entre usuários.
+- `DatabaseSeeder` chama `DemoUserSeeder` e `ReimbursementRequestSeeder`. Executar `php artisan db:seed` repetidamente não duplica registros (2 usuários, 30 solicitações — 24 com protocolo e 6 rascunhos —, 53 despesas e 30 tentativas: 6 `succeeded`, 6 `running` e 18 `failed`). Os cenários permitem exercitar filtros de situação e período (`from`/`to`) na listagem, com ao menos 3 resultados por situação para cada usuário e cenários em novembro e dezembro de 2026.
 
 ### 5.8. Decisões desta issue
 
@@ -292,7 +292,7 @@ Todos os enums são backed strings em `app/Enums` com valores estáveis em ingl�
 
 ## 6. Regras puras e validação (issue 05)
 
-Esta issue entregou as regras puras de validação e análise de despesas (RF04), sem acesso ao banco, sem efeitos colaterais e sem `float`. As Actions, Form Requests do wizard, Job/Horizon e telas foram entregues/planejados conforme a issue 10 (seção 9) e as próximas issues; a Policy de `ReimbursementRequest` foi entregue na issue 07 (seção 8).
+Esta issue entregou as regras puras de validação e análise de despesas (RF04), sem acesso ao banco, sem efeitos colaterais e sem `float`. As Actions, Form Requests do wizard, Job/Horizon e telas foram entregues nas issues 10 (seção 9), 12 (seção 10) e nos ajustes finais (seção 13); a Policy de `ReimbursementRequest` foi entregue na issue 07 (seção 8).
 
 ### 6.1. Validação de CPF com `laravellegends/pt-br-validator`
 
@@ -357,17 +357,18 @@ app/
   Casts/MoneyCast.php       # texto BR ↔ centavos inteiros (sem float)
   Domain/                   # ExpenseAnalyzer, ExpenseVerdict, ExpenseAnalysis (RF04 puro)
   Enums/                    # RequestStatus, ExpenseCategory, ExpenseResult, RejectionReason, AttemptStatus
-  Http/Controllers/         # controllers (settings do starter kit + ReimbursementRequestController)
+  Http/Controllers/         # DashboardController, ReimbursementRequestController e settings do starter kit
   Http/Middleware/          # HandleAppearance, HandleInertiaRequests
   Http/Requests/ReimbursementRequests/ # SaveDraftRequest, SubmitRequestRequest
   Http/Requests/Settings/   # Form Requests do starter kit
-  Jobs/ProcessReimbursementRequest.php # Job ShouldQueue (UUID, WithoutOverlapping, tries/backoff, failed())
+  Jobs/ProcessReimbursementRequest.php # Job ShouldQueue (UUID, WithoutOverlapping, tries/backoff, failed() encerrando running)
   Models/                   # User, ReimbursementRequest, Expense, ProcessingAttempt (HasUuids)
   Policies/                 # ReimbursementRequestPolicy (view/update/submit/retry por dono × status)
   Providers/                # App, Fortify e Horizon
   Rules/Money.php           # regra de valor monetário brasileiro positivo (reutiliza MoneyCast::parse)
 config/
   app.php                   # defaults pt_BR/en/pt_BR e timezone America/Sao_Paulo via env
+  fortify.php               # features do Fortify e redirects.logout = /login
   horizon.php               # configuração publicada do Horizon
   reimbursement.php         # simulate_failure, job_tries e job_backoff
 lang/
@@ -378,23 +379,26 @@ database/
   seeders/                  # DatabaseSeeder, DemoUserSeeder, ReimbursementRequestSeeder
 resources/
   js/app.tsx                # entrada Inertia + import.meta.glob lazy das páginas
-  js/pages/**               # páginas React (Inertia) em pt-BR, incluindo reimbursement-requests/{index,form,show}.tsx
-  js/components/**          # shadcn/ui e compartilhados (PageHeader, SectionCard, StatCard, StatusBadge, MoneyText, StepIndicator, EmptyState, PollingIndicator, FlashMessage)
+  js/pages/**               # páginas React (Inertia) em pt-BR, incluindo dashboard, auth/login e reimbursement-requests/{index,form,show}.tsx
+  js/components/**          # shadcn/ui e compartilhados (PageHeader, SectionCard, StatCard, StatusBadge, MoneyText, StepIndicator, EmptyState, PollingIndicator, FlashMessage, ErrorPage)
   js/hooks/use-conditional-polling.ts # polling condicional com pausa em document.hidden
+  js/hooks/use-current-url.ts # estado ativo exato/pai da navegação
   js/lib/reimbursement.ts   # helpers puros de formulário/validação/formatação/moeda em centavos
-  css/app.css               # Tailwind 4
+  js/lib/auth.ts            # validateLogin client-side acessível
+  css/app.css               # Tailwind 4 e tokens de tema (dark padrão)
 tests/
   Pest.php                  # Pest: Feature/Unit→TestCase; Browser→BrowserTestCase + Configuration Chromium/dark
   TestCase.php              # withoutVite() + helper Fortify (suítes Unit/Feature)
   BrowserTestCase.php       # E2E sem withoutVite, fila database e SSR desabilitado
   Unit/                     # Example, EnumsTest, MoneyCastTest, CpfValidationTest, MoneyTest
   Unit/Domain/              # ExpenseAnalyzerTest
-  Feature/                  # suíte base, Database/ConstraintsTest, Models/ModelsTest, ReimbursementRequestSeederTest
+  Feature/                  # suíte base, DashboardTest, ErrorPageTest, Database/ConstraintsTest, Models/ModelsTest, ReimbursementRequestSeederTest
   Feature/Policies/         # ReimbursementRequestPolicyTest (matriz dono × status)
-  Feature/ReimbursementRequests/ # FormRequestsTest, SaveDraftTest, SubmitRequestTest, ProcessingJobTest, RetryRequestTest
+  Feature/ReimbursementRequests/ # FormRequestsTest, SaveDraftTest, SubmitRequestTest, ProcessingJobTest, RetryRequestTest, ProcessingConcurrencyTest, HttpFlowTest
   Feature/LocalizationTest.php # defaults pt_BR/timezone, validador e fluxos Fortify
   Browser/                  # E2E Chromium: AuthAndAccess, Wizard, ListFiltersPolling, DetailsAndRetry, ErrorsAndResponsive
-.github/workflows/tests.yml # CI (PostgreSQL 18, PHP 8.4, Node 22, Chromium/E2E)
+docs/DESIGN_SYSTEM.md       # design system, tema escuro e acessibilidade
+.github/workflows/tests.yml # CI (ubuntu-24.04, PostgreSQL 18, PHP 8.4, Node 22.22.2, Chromium/E2E)
 compose.yaml                # Sail: app, horizon, pgsql 18, redis + healthchecks
 .lerd.yaml                  # site local lerd (reembolsos.test, PHP 8.4, Node 22)
 INSTALL.md / ARQUITETURA.md # documentação
@@ -423,7 +427,7 @@ INSTALL.md / ARQUITETURA.md # documentação
 - `lang/pt_BR/` contém `auth.php` (`failed`, `password`, `throttle`), `passwords.php` (`reset`, `sent`, `throttled`, `token`, `user`), `pagination.php` (`previous`, `next`) e `validation.php` completo para as regras do Laravel 12 (incluindo `password.*` e regras de tamanho/array/arquivo), com `custom` vazio e `attributes` pt-BR para `name`, `email`, `password`, `password_confirmation`, `current_password`, `cpf`, `requester_name`, `justification`, `department`, `expenses`, `amount`, `spent_on`, `category`, `description`, `receipt_number`, `notes`, `code`, `recovery_code` e `token`.
 - Fortify, broker de senhas, `Validator` e as regras `Cpf`/`Money` passam a produzir mensagens em pt-BR coerentes com o glossário do projeto (ex.: `O campo CPF não é um CPF válido.`, `O campo valor deve ser maior que zero.`, `Essas credenciais não correspondem aos nossos registros.`, `A confirmação do campo senha não confere.`).
 - `tests/Feature/LocalizationTest.php` cobre os defaults de locale/fallback/faker/timezone, mensagens de regras comuns/domínio e fluxos reais Fortify (login inválido, registro obrigatório/inválido/confirmação, solicitação de reset obrigatória/inválida/inexistente, token inválido, confirmação divergente e senha atual incorreta).
-- **Frontend**: os textos visíveis das telas existentes do starter kit (auth, settings, componentes compartilhados, layouts, dashboard e welcome) foram traduzidos para pt-BR literal, sem framework de i18n (aplicação de país único) e sem alterar comportamento, rotas, props, imports, estrutura ou estilos. Acessibilidade também foi traduzida (`aria-label` de aparência para `Aparência`, `Mostrar senha`, `Fechar`, `Carregando`, `Alternar barra lateral`, etc.); termos próprios/técnicos como Laravel, GitHub, React e Laracasts permanecem. Valores persistidos (`light`, `dark`, `system` em cookie/localStorage e o cookie `appearance`) não mudaram — apenas os rótulos visíveis passaram a Claro/Escuro/Sistema e o dashboard a “Painel”; as expectativas dos testes Vitest foram atualizadas mantendo todos os cenários.
+- **Frontend**: os textos visíveis das telas existentes do starter kit (auth, settings, componentes compartilhados, layouts e dashboard) foram traduzidos para pt-BR literal, sem framework de i18n (aplicação de país único) e sem alterar comportamento, rotas, props, imports, estrutura ou estilos. Acessibilidade também foi traduzida (`aria-label` de aparência para `Aparência`, `Mostrar senha`, `Fechar`, `Carregando`, `Alternar barra lateral`, etc.); termos próprios/técnicos como Laravel, GitHub, React e Laracasts permanecem. Valores persistidos (`light`, `dark`, `system` em cookie/localStorage e o cookie `appearance`) não mudaram — apenas os rótulos visíveis passaram a Claro/Escuro/Sistema e o dashboard a “Painel”; as expectativas dos testes Vitest foram atualizadas mantendo todos os cenários. A página `welcome` do starter kit foi removida: `/` (`home`) redireciona convidado para `/login` e usuário autenticado para `/dashboard`.
 
 ## 9. Núcleo backend do fluxo de solicitações (issue 10)
 
@@ -431,7 +435,7 @@ Esta seção descreve o config, os Form Requests, as Actions e o Job entregues n
 
 ### 9.1. Configuração — `config/reimbursement.php`
 
-- `simulate_failure`: lê `REIMBURSEMENT_SIMULATE_FAILURE` (default `false`); quando `true`, `ProcessRequest` lança exceção técnica proposital após registrar a tentativa em andamento, permitindo demonstrar o fluxo de retry/falha/reprocessamento (RF07).
+- `simulate_failure`: lê `REIMBURSEMENT_SIMULATE_FAILURE` (default `false`); quando `true` **e** fora de produção (`! app()->isProduction()`), `ProcessRequest` lança exceção técnica proposital após registrar a tentativa em andamento, permitindo demonstrar o fluxo de retry/falha/reprocessamento (RF07). Em produção a flag é ignorada e o processamento ocorre normalmente mesmo com `REIMBURSEMENT_SIMULATE_FAILURE=true`.
 - `job_tries`: default `3` — tentativas automáticas do Job.
 - `job_backoff`: default `[5, 15]` segundos — espera entre tentativas.
 - Os testes sobrescrevem esses valores via `config([...])` **antes do dispatch** do Job (os valores vão no payload da fila). O `.env.example` não foi alterado e já contém `REIMBURSEMENT_SIMULATE_FAILURE=false`.
@@ -440,7 +444,7 @@ Esta seção descreve o config, os Form Requests, as Actions e o Job entregues n
 
 | Request | Regras estruturais | Observações |
 | --- | --- | --- |
-| `SaveDraftRequest` | identificação obrigatória: `requester_name` string max 255, `cpf` `bail` + `required` + `string` + regex estrita `###.###.###-##` + regra oficial `cpf`, `email` email max 255, `department` string max 255, `justification` string max 2000; `expenses` opcional/nulo/array; cada despesa informada completa: `category` enum `ExpenseCategory`, `description` string max 255, `spent_on` `date_format:Y-m-d`, `amount` string + regra `Money` + regex de máscara `1.234,56` (R$ opcional), `receipt_number` string max 255, `notes` nullable string max 1000 | Permite rascunho sem despesas. `authorize()` retorna `true` (Policy é aplicada via middleware/controller). |
+| `SaveDraftRequest` | identificação obrigatória: `requester_name` string max 255, `cpf` `bail` + `required` + `string` + regex estrita `###.###.###-##` + regra oficial `cpf`, `email` email max 255, `department` string max 255, `justification` string max 2000; `expenses` opcional/nulo/array nas etapas 1/2 e em rascunho manual (sem `step`), mas obrigatório `bail`/`required`/`array`/`min:1` quando `step=3` (mensagem pt-BR “O campo despesas é obrigatório.”); cada despesa informada completa: `category` enum `ExpenseCategory`, `description` string max 255, `spent_on` `date_format:Y-m-d`, `amount` string + regra `Money` + regex de máscara `1.234,56` (R$ opcional), `receipt_number` string max 255, `notes` nullable string max 1000 | Permite rascunho sem despesas nas etapas 1/2 ou sem `step`; a revisão (`step=3`) exige ao menos uma despesa válida, alinhada à validação client-side do wizard. `authorize()` retorna `true` (Policy é aplicada via middleware/controller). |
 | `SubmitRequestRequest` | mesmas regras de identificação + `expenses` obrigatório, array `min:1` e todas as despesas completas | Validação apenas estrutural: não bloqueia RF04 (valor > R$ 500,00, data futura, comprovante duplicado) — essas regras são da análise assíncrona. |
 
 - O CPF é validado no formato estrito combinado com a regra oficial da biblioteca (seção 6.1); a normalização para 11 dígitos é feita nas Actions.
@@ -461,8 +465,8 @@ Esta seção descreve o config, os Form Requests, as Actions e o Job entregues n
 - `tries()` e `backoff()` são lidos de `config('reimbursement.job_tries')`/`config('reimbursement.job_backoff')` no momento do dispatch e gravados no payload (`maxTries`/`backoff`).
 - `middleware()` aplica `WithoutOverlapping($requestUuid)` (`releaseAfter(5)`, `expireAfter(300)`) além do `lockForUpdate` nas transações de `ProcessRequest` — execução concorrente do mesmo UUID não processa em duplicidade.
 - `handle(ProcessRequest $processRequest)` delega para `ProcessRequest::handle($this->requestUuid)`.
-- `failed(Throwable $exception)`: em transação com `lockForUpdate`, altera para `failed` somente se a solicitação ainda estiver em `pending`/`processing` (nunca sobrescreve `processed`/`draft`/`failed`); não apaga nem cria tentativas (preserva histórico); registra sempre `Log::error` com contexto `request_uuid`, `previous_status`, `updated_to_failed`, `error` e classe da exceção.
-- Runtime usa a fila configurada (`QUEUE_CONNECTION=redis` + Horizon no Sail/lerd). Testes usam `QUEUE_CONNECTION=database` (tabela `jobs` existente) e executam o worker real via `queue:work database --once`, sem `Queue::fake()`/`handle()` manual.
+- `failed(Throwable $exception)`: em transação com `lockForUpdate`, altera para `failed` somente se a solicitação ainda estiver em `pending`/`processing` (nunca sobrescreve `processed`/`draft`/`failed`); nesse caso também encerra tentativas `running` dessa solicitação como `failed` (`finished_at`/`updated_at = now()`, `error` com a mensagem da exceção truncada em até 5000 caracteres), preservando histórico e sem alterar tentativas já `succeeded`/`failed`; registra sempre `Log::error` com contexto `request_uuid`, `previous_status`, `updated_to_failed`, `error` e classe da exceção.
+- Runtime usa a fila configurada (`QUEUE_CONNECTION=redis` + Horizon no Sail/lerd). Testes usam `QUEUE_CONNECTION=database` (tabela `jobs` existente) e executam o worker real via `queue:work database --once`, sem `Queue::fake()`/`handle()` manual; `ProcessingConcurrencyTest` sobe dois processos PHP reais concorrentes com jobs duplicados da mesma solicitação, cache/locks no banco de teste (`CACHE_STORE=database` → `cache_locks`) e dados commitados (PostgreSQL `testing` sem transação de teste), validando uma única tentativa `succeeded` e limpeza de `jobs`/cache/locks.
 
 ### 9.5. Matriz de status, falha e idempotência
 
@@ -475,17 +479,17 @@ Esta seção descreve o config, os Form Requests, as Actions e o Job entregues n
 | `processing` (órfão) | `ProcessRequest` (recuperação) | `processing` → `processed` | Tentativa `running` anterior marcada `failed` (interrompida); nova tentativa `max+1`; análise concluída. |
 | `processing` | `ProcessRequest` (sucesso RF04) | `processed` | Resultados/motivos por despesa, totais/contagens, `processed_at`; tentativa `succeeded`. Aprovações e reprovações RF04 são ambas `processed`. |
 | `processing` | `ProcessRequest` (exceção técnica/simulada) | `processing` | Tentativa `failed` com `finished_at`/`error`; exceção relançada; worker libera o Job com backoff até esgotar `tries`. |
-| `pending`/`processing` | `Job::failed()` (tentativas esgotadas) | `failed` | `Log::error` com UUID/erro; histórico de tentativas preservado. `processed` nunca é sobrescrito. |
+| `pending`/`processing` | `Job::failed()` (tentativas esgotadas) | `failed` | Tentativas `running` encerradas como `failed` (`finished_at`/`error` seguro); `Log::error` com UUID/erro; histórico de tentativas preservado. `processed` nunca é sobrescrito. |
 | `failed` | `RetryRequest` (dono) | `pending` | `processed_at` limpo; `submitted_at`/protocolo/tentativas preservados; novo Job após commit. |
 | `draft`/`processed`/`failed` | `ProcessRequest` / Job duplicado | inalterada | No-op idempotente: não cria tentativa, não duplica despesas/resultados/totais. |
 
 ### 9.6. Testes do núcleo backend
 
-- `tests/Feature/ReimbursementRequests/FormRequestsTest.php`: regras de `SaveDraftRequest` (identificação obrigatória/válida, CPF mascarado/sem máscara e inválido, despesas opcionais/completas, `Money`, enum e data) e `SubmitRequestRequest` (`min:1`, campos completos, aceitação de despesas estruturalmente válidas que o RF04 reprovará), com mensagens pt-BR.
+- `tests/Feature/ReimbursementRequests/FormRequestsTest.php`: regras de `SaveDraftRequest` (identificação obrigatória/válida, CPF mascarado/sem máscara e inválido, despesas opcionais/completas nas etapas 1/2 e sem `step`, `step=3` sem despesas rejeitado com mensagem pt-BR e `step=3` com despesa válida aceito, `Money`, enum e data) e `SubmitRequestRequest` (`min:1`, campos completos, aceitação de despesas estruturalmente válidas que o RF04 reprovará), com mensagens pt-BR.
 - `SaveDraftTest.php`: criação com/sem despesas, normalização de CPF, recálculo de total, atualização do dono substituindo despesas, reset de totais/datas/protocolo, negação a outro usuário/não-rascunho, mass assignment ignorado e atomicidade em falha no meio da transação.
 - `SubmitRequestTest.php`: transição `draft`→`pending`, protocolo único, persistência de despesas, recálculo de total, payload do Job (`maxTries`/`backoff`/UUID), RF04 não bloqueando submissão, autorização, segundo envio sem novo Job, `afterCommit` (rollback externo não enfileira).
 - `ProcessingJobTest.php` + `RetryRequestTest.php`: fila real `database` + `queue:work database --once` cobrindo exemplo do README (135000/65000/70000, 3/1), os três motivos RF04 persistidos, idempotência, recuperação de `processing` órfão, falha simulada com 3 tentativas/backoff/`failed`/`failed_jobs`/`Log::error`, `failed()` não sobrescrevendo `processed`, retry do dono, negações e fluxo completo `failed → RetryRequest → worker → processed` preservando tentativas.
-- Estado validado na issue: **395 testes / 1499 asserções** verdes em PostgreSQL (`php artisan test`) e `vendor/bin/pint --test` verde.
+- Estado validado no fechamento da issue 10 (histórico): **395 testes / 1499 asserções** verdes em PostgreSQL (`php artisan test`) e `vendor/bin/pint --test` verde; contagem final consolidada na seção 13.2.
 
 ## 10. Fluxo HTTP/Inertia de solicitações (issue 12)
 
@@ -509,15 +513,18 @@ Todas as rotas ficam em `routes/web.php` dentro de `middleware(['auth', 'verifie
 - **Flash messages**: `HandleInertiaRequests` compartilha `flash.status`/`flash.error` via `session()->pull()` (consumo explícito apenas quando a resposta Inertia é renderizada; redirects preservam o flash); o frontend exibe `FlashMessage` (Alert success/destructive) e `retry`/ações de erro usam feedback local amigável. O polling parcial das telas de reembolso inclui `flash` no `only` para não manter mensagem obsoleta após o reload.
 - **Props seguras e explícitas** (sem `id` numérico, sem `cpf`/e-mail/dados de terceiros na listagem; nunca dados de outro usuário):
   - listagem: `requests` paginado (10 por página, `withQueryString()`), ordenado por `created_at desc` e `id desc` (desempate estável pela coluna interna, que continua oculta nas props), cada item com `uuid`, `protocol`, `status`/`status_label`, `total_requested_cents`, `created_at`/`processed_at` ISO, `expenses_count`; `filters` (`status`/`from`/`to`); `statusOptions`;
-  - formulário: `mode` (`create`/`edit`), `request` rascunho (identificação, `cpf` normalizado, despesas com `amount` BR e `amount_cents`, categoria/labels) ou `null`, `defaults` (nome/e-mail do usuário), `categoryOptions`, `amountLimitLabel` derivado de `ExpenseAnalyzer::AMOUNT_LIMIT_CENTS`/`MoneyCast` (limite RF04 exibido no wizard sem hardcode);
+  - formulário: `mode` (`create`/`edit`), `request` rascunho (identificação, `cpf` normalizado, despesas com `amount` BR e `amount_cents`, categoria/labels) ou `null`, `defaults` (nome/e-mail do usuário), `categoryOptions`, `amountLimitLabel` derivado de `ExpenseAnalyzer::AMOUNT_LIMIT_CENTS`/`MoneyCast` (limite RF04 exibido no wizard sem hardcode), `step` (etapa atual 1..3 resolvida de `?step=`; também aceita por `store`/`update` como campo opcional validado `between:1,3` no `SaveDraftRequest`, removido antes da Action, e devolvido na query string do redirect para `edit`);
   - detalhes: identificação, totais/contagens em centavos, `can` (`update`/`submit`/`retry`), despesas com `result`/`result_label`/`rejection_reasons` (value/label) e `amount_cents`, `processingAttempts` ordenadas por `attempt` com status/label/datas e `error` sanitizado (mensagem genérica quando há falha técnica; SQL/caminhos/configuração permanecem apenas no banco/logs); datas em ISO (formatadas em pt-BR no frontend, fuso `America/Sao_Paulo`).
+- **Dashboard**: rota `GET /dashboard` (`dashboard`) agora usa `DashboardController` (middleware `auth`+`verified`), renderizando `dashboard` com `overview(counts, totals, recentRequests)`; guest continua redirecionado para `login`.
 - **Verificação de e-mail**: as rotas de reembolso ficam no grupo `middleware(['auth', 'verified'])` como no starter kit; o model `User` permanece sem `MustVerifyEmail` (comportamento original de `verified`/perfil/settings preservado) e contas demo do seeder são verificadas.
 - **Máscaras e formatos obrigatórios**: CPF com máscara `000.000.000-00` durante a digitação e exigido no client/server (backend só aceita mascarado; Actions normalizam e persistem 11 dígitos); valor com `formatCurrencyInput` sempre em `1.234,56` (2 casas), formato canônico exigido no client e via regex após `Money` no backend; data da despesa como texto mascarado `dd/mm/aaaa` validado como data real (incluindo bissexto), convertido para ISO `Y-m-d` no payload e persistido em `Y-m-d` (`date_format:Y-m-d` no backend); campos livres (nome, e-mail, departamento, justificativa, descrição, comprovante, observações) não recebem máscara. Valores RF04 (acima de R$ 500,00, data futura, comprovante repetido) são aceitos no submit e analisados só no worker.
 - **Limite monetário**: `parseBrlToCents` no frontend converte qualquer valor seguro em centavos inteiros sem aplicar o teto de R$ 1.000.000.000,00; o limite e a mensagem pt-BR ficam na regra `Money` do backend via FormRequest. `amountLimitLabel` (R$ 500,00) é apenas o aviso do RF04 na análise assíncrona.
 
 ### 10.2. Telas React/Inertia e polling
 
-- **Wizard 3 etapas** (`pages/reimbursement-requests/form.tsx`, compartilhada por create/edit): `StepIndicator` horizontal/compact, etapas Identificação/Despesas/Revisão; asterisco vermelho `aria-hidden` nos campos obrigatórios com nota “* Campos obrigatórios” (Observações permanece “(opcional)”); máscaras durante a digitação para CPF (`000.000.000-00`), valor (`0,00` → `1.234,56`, centavos inteiros, com prefixo visual `R$` agrupado ao input) e data (`dd/mm/aaaa`, convertida para `Y-m-d` no payload e exibida mascarada na revisão, com botão de calendário agrupado que abre o seletor nativo via `input[type=date]` auxiliar/`showPicker()` com fallback de foco/click), com dados retomados formatados; despesas dinâmicas (adicionar/remover/editar), total ao vivo em centavos (`MoneyText`, parser BR sem float), validação client-side real de datas (incluindo bissexto) e formatos por escopo/etapa considerando também erros server-side do escopo + exibição inline (`InputError`/`aria-invalid`/`aria-describedby`), preservação de dados entre etapas e em erro, limpeza dos erros server-side de `expenses.*` quando a lista de linhas não vazias muda (sem desalinhar índices), erro geral de ação visível em `Alert` (`status`/`message`/fallback), bloqueio de navegação/edição durante envio (`processing = form.processing || chainedSubmitting`), salvar rascunho (POST/PUT), revisão com “Editar”, diálogo de confirmação e envio sem duplicidade (botões desabilitados/`aria-busy`/guarda de processamento; no create o envio salva o rascunho e chama `submit` mantendo `chainedSubmitting` até o segundo post terminar; no edit chama `submit` diretamente).
+- **Wizard 3 etapas** (`pages/reimbursement-requests/form.tsx`, compartilhada por create/edit): `StepIndicator` horizontal/compact, etapas Identificação/Despesas/Revisão; asterisco vermelho `aria-hidden` nos campos obrigatórios com nota “* Campos obrigatórios” (Observações permanece “(opcional)”); máscaras durante a digitação para CPF (`000.000.000-00`), valor (`0,00` → `1.234,56`, centavos inteiros, com prefixo visual `R$` agrupado ao input) e data (`dd/mm/aaaa`, convertida para `Y-m-d` no payload e exibida mascarada na revisão, com botão de calendário agrupado que abre o seletor nativo via `input[type=date]` auxiliar/`showPicker()` com fallback de foco/click), com dados retomados formatados; despesas dinâmicas (adicionar/remover/editar), total ao vivo em centavos (`MoneyText`, parser BR sem float), validação client-side real de datas (incluindo bissexto) e formatos por escopo/etapa considerando também erros server-side do escopo (incluindo a exigência de ao menos uma despesa na etapa 3 — “Adicione pelo menos uma despesa para continuar.” — alinhada ao `step=3` do backend, que responde “O campo despesas é obrigatório.”) + exibição inline (`InputError`/`aria-invalid`/`aria-describedby`), preservação de dados entre etapas e em erro, limpeza dos erros server-side de `expenses.*` quando a lista de linhas não vazias muda (sem desalinhar índices), erro geral de ação visível em `Alert` (`status`/`message`/fallback), bloqueio de navegação/edição durante envio (`processing = form.processing || chainedSubmitting`), salvamento manual (POST/PUT), **salvamento automático ao clicar em “Avançar”/“Revisar” após a validação client-side da etapa** (cria/atualiza o rascunho via `store`/`update` antes de avançar, sem duplicar o rascunho, com `preserveState`, `aria-busy`, spinner/“Salvando...” e `role="status"` oculto), revisão com “Editar”, diálogo de confirmação e envio sem duplicidade (botões desabilitados/`aria-busy`/guarda de processamento; no create o envio salva o rascunho e chama `submit` mantendo `chainedSubmitting` até o segundo post terminar; no edit chama `submit` diretamente). A etapa atual (1 a 3) vem da prop Inertia `step`/query `?step=1|2|3` e é mantida na URL (`withWizardStep` + `history.replaceState` ao voltar/editar erros) e no redirect de `store`/`update`, permitindo recarregar ou retomar o rascunho na mesma etapa; a prop `step` é resolvida por `ReimbursementRequestController` (valores inválidos caem na etapa 1) e documentada no controller/types.
+- **Dashboard** (`pages/dashboard.tsx` + `DashboardController`): substitui o estado vazio genérico por uma visão geral somente das solicitações do usuário autenticado — `overview.counts` (total, rascunhos, aguardando, processando, em andamento, processadas, falhas) e `overview.totals` (solicitado, aprovado, reprovado em centavos) agregados em uma única query, e `overview.recentRequests` (até 5 mais recentes com `withCount('expenses')`, sem N+1) com protocolo, data, total, `StatusBadge` e link para detalhes; `StatCard`/`MoneyText` para contadores e valores, `EmptyState` com CTA “Nova solicitação” quando não há solicitações, heading “Painel” e nome do usuário no menu lateral preservados; sem `id` numérico, CPF ou dados de terceiros nas props.
+- **Autenticação e navegação**: tela de login com validação client-side acessível (`validateLogin` em `lib/auth.ts`, `noValidate` no formulário mantendo `required`, mensagens inline pt-BR, `aria-invalid`/`aria-describedby`/`InputError`, foco no primeiro campo inválido e erros server-side do Fortify preservados via `useForm`); logout redireciona para `/login` via `redirects.logout` em `config/fortify.php`; a rota `/` (`home`) não renderiza mais o `welcome` do Laravel — redireciona convidado para `/login` e autenticado para `/dashboard`; links “Repositório” e “Documentação” da sidebar/header apontam para o repositório do projeto e seu README.
 - **Listagem** (`pages/reimbursement-requests/index.tsx`): filtros de situação/período com aplicar/limpar preservando query string, tabela semântica no desktop e cards no mobile, protocolo/data/total/situação/conclusão/link de detalhes, paginação com `from`/`to`/total, `EmptyState` com CTA “Nova solicitação”.
 - **Detalhes** (`pages/reimbursement-requests/show.tsx`): cabeçalho com protocolo/status/ações (voltar, editar rascunho quando `can.update`, reprocessar quando `can.retry` com diálogo de confirmação/estado/feedback), 4 `StatCard` com `MoneyText`, despesas com categoria/descrição/data/valor/comprovante/observações/`ExpenseVerdictBadge`/motivos de reprovação em destaque, cards “Solicitante” e “Processamento” (datas e histórico de tentativas com status pt-BR e mensagem sanitizada de erro técnico em bloco monoespaçado; detalhes brutos não vão ao frontend), alertas para rascunho/pendente/falha e estados vazios amigáveis.
 - **Polling condicional**: hook `useConditionalPolling` (5 s) ativo somente quando há solicitação `pending`/`processing` na lista ou nos detalhes; usa `router.reload({ only: ['requests', 'flash'] })` / `['request', 'flash']` (sem recarregar a página inteira), chave estável para `only` e trava de visita em andamento (`inFlight` via `useRef`, liberada apenas por `onFinish`/`onError`/`onCancel`, sem reset no cleanup do efeito) para não sobrepor requisições em conexão lenta; pausa quando `document.hidden` via `visibilitychange`, para automaticamente ao não haver pendências, limpa `lastUpdatedAt` ao pausar/parar e só marca “Atualizado agora” no `onSuccess` se o polling ainda estiver ativo/visível; `PollingIndicator` exibe o estado/atualização.
@@ -528,26 +535,27 @@ Todas as rotas ficam em `routes/web.php` dentro de `middleware(['auth', 'verifie
 ### 10.3. Testes da issue 12
 
 - `tests/Feature/ReimbursementRequests/HttpFlowTest.php`: convidado (rotas `auth`), isolamento/ordenação estável e filtros/paginação/query string/props sem `id`, create/edit props (incluindo `amountLimitLabel`), store/update/submit com validações pt-BR/redirects/flash, negações de não-dono/não-rascunho sem alteração, aceite de despesas RF04 no submit, show com resultados/motivos/tentativas/erro sanitizado/IDOR/404, retry dono+failed e negações, duplicidade sem segundo Job, dispatch verificado com `Queue::fake()`/`Queue::assertPushed`, e fluxo HTTP real `submit → worker → failed → retry → worker → processed`.
-- Vitest: `resources/js/lib/__tests__/reimbursement.test.ts` (parser monetário em centavos, CPF/identificação, despesas/total/payload, datas pt-BR), `resources/js/hooks/__tests__/use-conditional-polling.test.tsx` (pausa/remoção/condição ativa, inFlight, conclusão após desativar/ocultar), `resources/js/hooks/__tests__/use-current-url.test.ts` (item ativo exato vs. pai em reembolsos) e `resources/js/components/__tests__/flash-message.test.tsx`; suíte existente permanece verde.
-- Estado validado: **435 testes / 2175 asserções** (Pest, PostgreSQL `testing`) e **163 testes** Vitest verdes; `pint --test`, `tsc`, `eslint`, `prettier`, `vite build` e `build:ssr` verdes.
+- Vitest: `resources/js/lib/__tests__/reimbursement.test.ts` (parser monetário em centavos, CPF/identificação, despesas/total/payload, datas pt-BR, `normalizeWizardStep`/`withWizardStep`), `resources/js/lib/__tests__/auth.test.ts` (`validateLogin` pt-BR), `resources/js/hooks/__tests__/use-conditional-polling.test.tsx` (pausa/remoção/condição ativa, inFlight, conclusão após desativar/ocultar), `resources/js/hooks/__tests__/use-current-url.test.ts` (item ativo exato vs. pai em reembolsos) e `resources/js/components/__tests__/flash-message.test.tsx`; suíte existente permanece verde.
+- `tests/Feature/DashboardTest.php`: visão vazia, resumo por situação/totais somente do usuário autenticado, props seguras sem `id`/CPF e ausência de N+1 (contagem de queries igual com 1 ou 5 solicitações); `FormRequestsTest`/`HttpFlowTest` cobrem `step` opcional 1..3 (com `step=3` exigindo ao menos uma despesa), fallback de `?step` inválido e redirect com etapa preservada; `ProcessingJobTest` cobre `failed()` encerrando tentativa `running`, o guard de simulação em produção e `ProcessingConcurrencyTest` cobre dois workers reais concorrentes com jobs duplicados.
+- Estado validado no fechamento da issue 12 (histórico): **449 testes / 3467 asserções** (Pest, PostgreSQL `testing`); `pint --test`, `tsc`, `eslint`, `prettier`, `vite build` e `build:ssr` verdes. Contagem final consolidada na seção 13.2: **455 testes / 3568 asserções**, **16 arquivos / 177 testes** Vitest, **117 arquivos** no Pint e **5 testes E2E / 228 asserções**.
 
 ## 11. Testes E2E, CI com Chromium e validação manual (issue 14)
 
 ### 11.1. Infraestrutura Pest Browser + Playwright (Chromium)
 
-- Dependências de desenvolvimento: `pestphp/pest-plugin-browser` `^4.3` (lock `4.3.1`, compatível com Pest 4 / PHP 8.4, exigindo `ext-sockets`) e `playwright` fixado em **`1.59.1`** no `package.json`/`package-lock.json`. O pin exato é intencional: o `playwright run-server` de versões mais novas (ex.: `1.66.1`) encerra o processo quando o Symfony Process fecha o `stdin`; com `1.59.1` o servidor permanece ativo durante a suíte.
+- Dependências de desenvolvimento: Pest `4.7.8` (`pestphp/pest` `^4.0`), `pestphp/pest-plugin-laravel` `4.1.0`, `pestphp/pest-plugin-browser` `^4.3` (lock `4.3.1`, compatível com Pest 4 / PHP 8.4, exigindo `ext-sockets`) e `playwright` fixado em **`1.59.1`** no `package.json`/`package-lock.json`. O pin exato é intencional: o `playwright run-server` de versões mais novas (ex.: `1.66.1`) encerra o processo quando o Symfony Process fecha o `stdin`; com `1.59.1` o servidor permanece ativo durante a suíte.
 - `tests/Pest.php` aplica `Tests\TestCase` em `Unit`/`Feature` e `Tests\BrowserTestCase` em `Browser`, além de `Configuration` com `inChrome()`, `inDarkMode()` e `timeout(15_000)` (headless por padrão, sem headed).
 - `tests/BrowserTestCase.php` **não** chama `withoutVite()` (o E2E precisa dos assets reais do build em `public/build`), configura `queue.default=database` (submissão/retry ficam em `pending` com Job enfileirado, sem processamento síncrono) e desabilita SSR (`inertia.ssr.enabled=false`).
 - `phpunit.xml` declara as suítes `Unit`, `Feature` e `Browser`, com `defaultTestSuite="Unit,Feature"`: `php artisan test` continua independente de Chromium; o E2E roda com `php artisan test --testsuite=Browser` ou `composer test:e2e` (script que limpa config e executa a suíte Browser). O build (`npm run build`) é pré-requisito do E2E.
 - O Pest Browser inicia um servidor HTTP Laravel em processo (`LaravelHttpServer`) e o Playwright via `node_modules/.bin/playwright run-server`; cada teste usa `RefreshDatabase` no banco PostgreSQL `testing`, dados fictícios via seeders/factories, sem dados externos e sem sleeps arbitrários. Screenshots de falha vão para `tests/Browser/Screenshots/` (ignorado no Git).
-- CI (`.github/workflows/tests.yml`): mantém os passos existentes (PostgreSQL 18, PHP 8.4 com `sockets`, Node 22, build, `types:check`, Vitest, Pint, `php artisan test`) e acrescenta `npx playwright install --with-deps chromium` e `php artisan test --testsuite=Browser` após o build/testes.
+- CI (`.github/workflows/tests.yml`): runner `ubuntu-24.04`, `timeout-minutes: 20`, `permissions: contents: read`, `concurrency` com `cancel-in-progress: true`, PostgreSQL 18 como service container, PHP 8.4 com `sockets`, Node `22.22.2`; mantém build, `types:check`, Vitest, Pint e `php artisan test`, acrescentando `npx playwright install --with-deps chromium` e `php artisan test --testsuite=Browser` após o build/testes. O workflow já passou no GitHub Actions nos PRs `#16` e `#17` (eventos `push`/`pull_request`); a branch local `feat/novos-recursos` ainda não foi publicada.
 
-### 11.2. Fluxos E2E (`tests/Browser/`, 5 testes / 198 asserções)
+### 11.2. Fluxos E2E (`tests/Browser/`, 5 testes / 228 asserções)
 
 | Arquivo | Fluxo coberto |
 | --- | --- |
-| `AuthAndAccessTest.php` | Login pt-BR/dark com validação e credenciais inválidas, login demo, dashboard, logout e isolamento `demo` × `outro` na listagem. |
-| `WizardTest.php` | Asteriscos/obrigatórios, máscaras CPF/valor/data + seletor de data, total ao vivo, revisão, salvar rascunho, retomar após recarregar e enviar (`pending` + Job enfileirado). |
+| `AuthAndAccessTest.php` | Login pt-BR/dark com validação client-side inline acessível (campos obrigatórios, `aria-invalid`, foco) e credenciais inválidas no servidor, login demo, dashboard com resumo/últimas solicitações, logout redirecionando para `/login`, `/` redirecionando convidado para `/login` e autenticado para `/dashboard`, e isolamento `demo` × `outro`. |
+| `WizardTest.php` | Asteriscos/obrigatórios, máscaras CPF/valor/data + seletor de data, total ao vivo, validação da etapa 3 exigindo ao menos uma despesa, salvamento automático ao avançar/Revisar (`?step=2`/`?step=3`, rascunho único), salvar rascunho manual, retomada na etapa via recarga com `?step=3`, revisão e envio (`pending` + Job enfileirado). |
 | `ListFiltersPollingTest.php` | Listagem, filtro por situação, período, combinação, estado vazio, paginação e `PollingIndicator` com reload parcial (`window` preservado em ~5 s, sem recarga total). |
 | `DetailsAndRetryTest.php` | Processada com totais/despesas aprovadas/reprovadas/motivos e tentativas, falha com histórico sanitizado, diálogo “Reprocessar” (`failed → pending`) e 403 de outro usuário. |
 | `ErrorsAndResponsiveTest.php` | 404 no design system (pt-BR, dark, skip link “Pular para o conteúdo principal”) e mobile 375 px com cards, sidebar sheet e sem overflow horizontal. |
@@ -556,10 +564,41 @@ Todas as rotas ficam em `routes/web.php` dentro de `middleware(['auth', 'verifie
 
 - Realizada em navegador Chromium real via MCP `browse` contra `http://localhost` (Docker Compose: `laravel.test`, `horizon`, `pgsql`, `redis`), registrada em `.design/e2e-validation-report.md` com screenshots em `.design/e2e-validation/` (ambos ignorados pelo Git).
 - Fluxos validados com PASS: login/dark; wizard com máscaras e revisão; submit → `pending` (Horizon parado brevemente para observar o estado) → retomada do Horizon → atualização automática por polling para `processed` (marcador JS preservado); `REIMBURSEMENT_SIMULATE_FAILURE=true` → 3 tentativas reais com backoff `[5,15]` (tentativas 4–6), `failed_jobs`, `Log::error`, status `failed` e histórico sanitizado; simulação desligada + retry → tentativa 7 concluída → `processed`; listagem/filtro/limpeza, detalhes com 3 motivos, isolamento `demo` × `outro`, 403 sem vazamento, 404 no design system e mobile 390×844 com sidebar sheet sem overflow.
-- Ao final, `.env` local foi restaurado com `REIMBURSEMENT_SIMULATE_FAILURE=false`, Horizon permaneceu ativo e o banco local foi recriado com `migrate:fresh --seed` (2 usuários, 7 solicitações, 0 jobs/failed jobs).
+- Ao final, `.env` local foi restaurado com `REIMBURSEMENT_SIMULATE_FAILURE=false` e Horizon permaneceu ativo. No estado atual verificado do banco local (`migrate:fresh --seed`), há 2 usuários, 30 solicitações, 53 despesas, 30 tentativas e 0 jobs/failed jobs.
 - Observações: nenhum bug funcional da aplicação foi encontrado na validação manual; foram adicionados apenas `data-test` estáveis nos botões de reprocessar (`retry-request-button`, `confirm-retry-button`). O pin do Playwright e o passo de fechar `stdin` são a única incompatibilidade de ferramenta diagnosticada.
 
-## 12. Fora do escopo desta issue (próxima issue)
+## 12. Design system, tema escuro, máscaras e acessibilidade
 
-- Revisão final de entrega/PR ao upstream e comentários/checkboxes no GitHub (issue `[15]`).
-- OCR final antes do push e registro de achados (executado pela sessão responsável fora deste agente).
+- **Tema dark padrão**: `HandleAppearance` e `resources/views/app.blade.php` resolvem o cookie `appearance` (`light`, `dark`, `system`; fallback `dark`) e aplicam `class="dark"`/`color-scheme` antes do primeiro paint; o hook `use-appearance` sincroniza cookie (servidor) e localStorage (cliente/abas), atualiza `color-scheme`/meta e expõe os rótulos pt-BR Claro/Escuro/Sistema. Tokens light/dark em oklch ficam em `resources/css/app.css`; a especificação completa está em `docs/DESIGN_SYSTEM.md`.
+- **Componentes reutilizáveis**: `BrandMark`, `PageHeader`, `SectionCard`, `StatCard`, `StatusBadge`, `ExpenseVerdictBadge`, `MoneyText`, `StepIndicator`, `EmptyState`, `PollingIndicator`, `FlashMessage`, `ErrorPage` e primitives shadcn/ui restilizadas, sem nova biblioteca de UI/estado/i18n.
+- **Máscaras e formatos (RF02)**: CPF `000.000.000-00`, valor `1.234,56` com prefixo visual `R$` (centavos inteiros, sem float) e data `dd/mm/aaaa` com botão de calendário/seletor nativo (`input[type=date]` auxiliar + `showPicker()` com fallback), convertida para `Y-m-d` no payload; asterisco vermelho `aria-hidden` nos obrigatórios com a nota “* Campos obrigatórios”; validação alinhada client/server, incluindo a etapa 3 exigindo ao menos uma despesa; limite RF04 (`amountLimitLabel` = R$ 500,00) vindo do backend.
+- **Acessibilidade e responsividade**: foco visível, `aria-current`, `aria-live`/`role="status"` para total/erros/status, `aria-invalid`/`aria-describedby`/`InputError`, skip link “Pular para o conteúdo principal”, páginas de erro 403/404/419/500/503 em pt-BR no design system, tabela no desktop e cards no mobile, sidebar em sheet mobile com alvos ≥44 px e respeito a `prefers-reduced-motion`.
+- **Limitação aceita de SSR**: no servidor/hidratação SSR, `system` resolve como `dark` de forma determinística (o servidor não conhece a preferência do SO); o cliente aplica o valor real após hidratar. Documentado em `docs/DESIGN_SYSTEM.md`; o SSR é desabilitado na suíte E2E.
+
+## 13. Entrega final, rastreabilidade RF01–RF07 e limitações
+
+### 13.1. Rastreabilidade dos requisitos
+
+| Requisito | Implementação principal | Cobertura de testes |
+| --- | --- | --- |
+| RF01 — autenticação e autorização | Fortify + `ReimbursementRequestPolicy` + middleware `auth`/`verified`/`can:*`, login com validação client-side e redirects da raiz/logout | `tests/Feature/Auth/*`, `ReimbursementRequestPolicyTest`, `HttpFlowTest` (IDOR/403/404), `LocalizationTest`, `AuthAndAccessTest` |
+| RF02 — cadastro de solicitação (wizard) | `form.tsx` (Identificação/Despesas/Revisão), máscaras/validações, salvamento automático/retomada `?step=1|2|3`, `SaveDraft`/`SubmitRequest`, `SaveDraftRequest`/`SubmitRequestRequest` | `FormRequestsTest`, `SaveDraftTest`, `SubmitRequestTest`, `HttpFlowTest`, Vitest de `reimbursement.ts`/`auth.ts`, `WizardTest` |
+| RF03 — processamento assíncrono | `SubmitRequest`/`RetryRequest` com `afterCommit()`, `ProcessReimbursementRequest`, `ProcessRequest`, Horizon/Redis | `SubmitRequestTest`, `ProcessingJobTest` (fila `database` + worker real), `RetryRequestTest`, `ProcessingConcurrencyTest`, `HttpFlowTest`; validação manual Redis/Horizon |
+| RF04 — regras de negócio | `ExpenseAnalyzer` puro (`app/Domain`), regra oficial `Cpf`, `Money`, `MoneyCast` | `ExpenseAnalyzerTest`, `CpfValidationTest`, `MoneyTest`, `MoneyCastTest`, `ProcessingJobTest`, `HttpFlowTest` |
+| RF05 — situações da solicitação | `RequestStatus` + transições condicionais/transacionais e histórico | `EnumsTest`, `ModelsTest`, `ProcessingJobTest`, `RetryRequestTest`, `HttpFlowTest`, `DetailsAndRetryTest` |
+| RF06 — consulta, filtros, paginação e polling | `DashboardController`/`dashboard.tsx`, `index.tsx`/`show.tsx`, `useConditionalPolling`, `ReimbursementRequestController@index/show` | `DashboardTest`, `HttpFlowTest`, Vitest de polling/`useCurrentUrl`, `ListFiltersPollingTest`, `DetailsAndRetryTest` |
+| RF07 — falhas e reprocessamento | `ProcessingAttempt`, Job com `tries`/`backoff`/`failed()`/`WithoutOverlapping`/`Log::error`, guard de simulação fora de produção, `RetryRequest` | `ProcessingJobTest` (inclui `failed()` encerrando `running` e guard em produção), `RetryRequestTest`, `ProcessingConcurrencyTest`, `HttpFlowTest`, `DetailsAndRetryTest`; reprodução manual em `INSTALL.md` §3.5 |
+
+### 13.2. Estado final validado
+
+- **Portões locais (Docker Compose: `laravel.test`, `horizon`, `pgsql`, `redis`)**: `php artisan test` → **455 testes / 3568 asserções**; `composer test:e2e` (após `npm run build`) → **5 testes / 228 asserções** em Chromium; `npm run test:unit -- --reporter=dot` → **16 arquivos / 177 testes**; `vendor/bin/pint --test` → **117 arquivos** PASS; `npm run types:check`, `npm run lint:check`, `npm run format:check`, `npm run build` (tamanhos atuais na seção 5 do `INSTALL.md`) e `npm run build:ssr` verdes.
+- **Seeders e banco local**: `php artisan migrate:fresh --seed`/`php artisan db:seed` idempotentes — 2 usuários, 30 solicitações (15 por usuário, 3 em cada situação), 53 despesas, 30 tentativas (6 `succeeded`, 6 `running`, 18 `failed`) e 24 protocolos; banco local verificado com 0 `jobs`/0 `failed_jobs`.
+- **CI e estado do repositório**: workflow `tests` verde no GitHub Actions nos PRs `#16` e `#17` (runner `ubuntu-24.04`, eventos `push`/`pull_request`). A branch local `feat/novos-recursos` não foi publicada; o PR interno `#17` está aberto e não mergeado; o PR final ao upstream ainda não foi aberto. Procedimento de clone limpo em `INSTALL.md` §9.3.
+
+### 13.3. Limitações conhecidas e itens não concluídos
+
+- **SSR `system` → dark determinístico**: limitação aceita e documentada (seção 12 e `docs/DESIGN_SYSTEM.md`).
+- **E2E sem worker externo**: a suíte `tests/Browser/` usa fila `database`, SSR desabilitado e não sobe worker; o processamento assíncrono real com Redis/Horizon foi validado manualmente via MCP `browse` (relatório local ignorado pelo Git) e é coberto pelos testes de Feature com worker real (`queue:work database --once`) e pelo `ProcessingConcurrencyTest`.
+- **Playwright fixado em `1.59.1`**: versões mais novas encerram o `run-server` quando o Symfony Process fecha o `stdin`; revisar o pin ao atualizar o `pest-plugin-browser`. O CI fixa `ubuntu-24.04` pela mesma compatibilidade de Chromium.
+- **CI da branch local**: os commits mais recentes de `feat/novos-recursos` ainda não têm execução de CI própria porque a branch não foi publicada; o workflow verde dos PRs `#16`/`#17` cobre o código já publicado. O PR interno `#17` permanece aberto/não mergeado e o PR final ao upstream ainda não foi aberto.
+- **Funcionalidades não concluídas**: nenhum requisito obrigatório do `README.md` ficou pendente; upload de arquivos e integrações com serviços externos continuam fora do escopo do desafio.

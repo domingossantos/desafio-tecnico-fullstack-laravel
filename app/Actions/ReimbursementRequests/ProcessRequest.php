@@ -69,7 +69,9 @@ class ProcessRequest
                 return;
             }
 
-            if ((bool) config('reimbursement.simulate_failure', false)) {
+            // A simulação é uma ferramenta de desenvolvimento/teste e nunca deve
+            // derrubar o processamento em produção, mesmo com a flag habilitada.
+            if (! app()->isProduction() && (bool) config('reimbursement.simulate_failure', false)) {
                 throw new RuntimeException('Falha técnica simulada no processamento da solicitação de reembolso.');
             }
 

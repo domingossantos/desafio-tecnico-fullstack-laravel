@@ -37,7 +37,7 @@ Mapeiam os tokens acima para classes Tailwind: `--color-primary-hover`, `--color
 <div className="rounded-xl border border-warning-border bg-warning-soft p-3 text-warning-soft-foreground">...</div>
 ```
 
-Regra: **não usar hex, `bg-white`, `text-black` ou escalas `neutral-*`/`red-*`/`green-*` fixas em componentes**. Use tokens semânticos; quando faltar um papel, crie o token em `:root`/`.dark` e mapeie no `@theme` no mesmo commit. A única exceção visual é o fundo branco do QR code do 2FA (com filtro de inversão no dark) e o `welcome.tsx` do starter kit, mantido como limitação.
+Regra: **não usar hex, `bg-white`, `text-black` ou escalas `neutral-*`/`red-*`/`green-*` fixas em componentes**. Use tokens semânticos; quando faltar um papel, crie o token em `:root`/`.dark` e mapeie no `@theme` no mesmo commit. A única exceção visual é o fundo branco do QR code do 2FA (com filtro de inversão no dark).
 
 ### Tema e `color-scheme`
 
@@ -93,7 +93,7 @@ Ajustes visuais principais: `button` (40/36/44 px, raio 12, variantes `default/d
 - Polling não anuncia cada fetch; o `PollingIndicator` expõe `updatedLabel` em região `role="status"`/`aria-live="polite"` e o consumidor deve atualizá-lo somente quando houver mudança real de situação, pausando com `document.hidden`.
 - Diálogos/gavetas via Radix mantêm foco preso, Esc e título/descrição (inclusive `sr-only`).
 - Movimento: `motion-reduce:animate-none` em spinner/skeleton/status; animações decorativas não são obrigatórias. Overlays e skeletons são marcados de forma apropriada (`aria-hidden` em placeholders).
-- `welcome.tsx` do starter kit não foi reescrito (muitas cores inline na ilustração); permanece como limitação visual documentada.
+- A página `welcome.tsx` do starter kit foi removida: a rota `/` (`home`) redireciona convidado para `/login` e usuário autenticado para `/dashboard`.
 
 ## 7. Responsividade
 

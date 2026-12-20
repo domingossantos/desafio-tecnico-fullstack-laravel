@@ -63,6 +63,40 @@ export function getExpenseErrorKeys(errors: Record<string, unknown>): string[] {
 export const ACTION_ERROR_FALLBACK =
     'Não foi possível concluir a ação. Verifique os campos destacados e tente novamente.';
 
+export const WIZARD_STEP_COUNT = 3;
+
+export function normalizeWizardStep(value: unknown): number {
+    const numeric = typeof value === 'number' ? value : Number(value);
+
+    if (
+        !Number.isInteger(numeric) ||
+        numeric < 1 ||
+        numeric > WIZARD_STEP_COUNT
+    ) {
+        return 1;
+    }
+
+    return numeric;
+}
+
+/**
+ * Atualiza o parâmetro `step` (1 a 3) preservando os demais parâmetros e o hash.
+ */
+export function withWizardStep(url: string, step: number): string {
+    const hashIndex = url.indexOf('#');
+    const hash = hashIndex >= 0 ? url.slice(hashIndex) : '';
+    const withoutHash = hashIndex >= 0 ? url.slice(0, hashIndex) : url;
+    const queryIndex = withoutHash.indexOf('?');
+    const base =
+        queryIndex >= 0 ? withoutHash.slice(0, queryIndex) : withoutHash;
+    const query = queryIndex >= 0 ? withoutHash.slice(queryIndex + 1) : '';
+    const params = new URLSearchParams(query);
+
+    params.set('step', String(normalizeWizardStep(step)));
+
+    return `${base}?${params.toString()}${hash}`;
+}
+
 export function resolveActionError(
     errors: Record<string, string | undefined>,
 ): string | null {

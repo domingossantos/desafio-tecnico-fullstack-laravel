@@ -57,9 +57,11 @@ import {
     isExpenseRowEmpty,
     isoToBrDate,
     labelForOption,
+    normalizeWizardStep,
     resolveActionError,
     validateExpenseRow,
     validateIdentification,
+    withWizardStep,
 } from '@/lib/reimbursement';
 import type {
     ExpenseFormRow,
@@ -153,12 +155,18 @@ export default function ReimbursementRequestForm({
     defaults,
     categoryOptions,
     amountLimitLabel,
+    step,
 }: ReimbursementFormPageProps) {
     const isEdit = mode === 'edit' && request !== null;
-    const [currentStep, setCurrentStep] = useState(0);
+    const [currentStep, setCurrentStep] = useState(
+        () => normalizeWizardStep(step) - 1,
+    );
     const [clientErrors, setClientErrors] = useState<ClientErrors>({});
     const [confirmOpen, setConfirmOpen] = useState(false);
     const [chainedSubmitting, setChainedSubmitting] = useState(false);
+    const [savingMode, setSavingMode] = useState<'manual' | 'advance' | null>(
+        null,
+    );
     const [actionError, setActionError] = useState<string | null>(null);
     const stepFocusRef = useRef<HTMLDivElement>(null);
     const didMountRef = useRef(false);
@@ -430,6 +438,20 @@ export default function ReimbursementRequestForm({
     const expensesGlobalError =
         clientErrors.expenses ?? serverErrors.expenses ?? undefined;
 
+    const applyStep = (stepIndex: number) => {
+        const clampedStep = Math.min(steps.length - 1, Math.max(0, stepIndex));
+
+        setCurrentStep(clampedStep);
+
+        if (typeof window !== 'undefined') {
+            const nextUrl = withWizardStep(
+                window.location.href,
+                clampedStep + 1,
+            );
+            window.history.replaceState(window.history.state, '', nextUrl);
+        }
+    };
+
     const scrollAndJumpToErrors = (
         errors: ClientErrors | Record<string, string>,
     ) => {
@@ -440,13 +462,13 @@ export default function ReimbursementRequestForm({
                 (key) => key === 'expenses' || key.startsWith('expenses.'),
             )
         ) {
-            setCurrentStep(1);
+            applyStep(1);
         } else if (
             keys.some((key) =>
                 (IDENTIFICATION_FIELDS as readonly string[]).includes(key),
             )
         ) {
-            setCurrentStep(0);
+            applyStep(0);
         }
     };
 
@@ -455,13 +477,44 @@ export default function ReimbursementRequestForm({
         scrollAndJumpToErrors(errors);
     };
 
-    const goToStep = (step: number) => {
+    const goToStep = (targetStep: number) => {
         if (processing) {
             return;
         }
 
         clearActionFeedback();
-        setCurrentStep(step);
+        applyStep(targetStep);
+    };
+
+    const persistDraft = (
+        targetStep: number,
+        intent: 'manual' | 'advance',
+        onSuccessAction?: () => void,
+    ) => {
+        const payload = { ...buildPayload(), step: targetStep };
+
+        setSavingMode(intent);
+        form.transform(() => payload);
+
+        const options = {
+            preserveScroll: true,
+            preserveState: true,
+            onSuccess: () => {
+                onSuccessAction?.();
+            },
+            onError: (errors: Record<string, string>) => {
+                handleServerErrors(errors);
+            },
+            onFinish: () => {
+                setSavingMode(null);
+            },
+        };
+
+        if (isEdit && request) {
+            form.put(updateRoute.url(request.uuid), options);
+        } else {
+            form.post(storeRoute.url(), options);
+        }
     };
 
     const handleAdvance = () => {
@@ -478,7 +531,7 @@ export default function ReimbursementRequestForm({
                 return;
             }
 
-            setCurrentStep(1);
+            persistDraft(2, 'advance', () => applyStep(1));
 
             return;
         }
@@ -490,7 +543,7 @@ export default function ReimbursementRequestForm({
                 return;
             }
 
-            setCurrentStep(2);
+            persistDraft(3, 'advance', () => applyStep(2));
         }
     };
 
@@ -500,7 +553,7 @@ export default function ReimbursementRequestForm({
         }
 
         clearActionFeedback();
-        setCurrentStep((step) => Math.max(0, step - 1));
+        applyStep(Math.max(0, currentStep - 1));
     };
 
     const openDatePicker = (key: string) => {
@@ -548,19 +601,7 @@ export default function ReimbursementRequestForm({
             return;
         }
 
-        const payload = buildPayload();
-        const options = {
-            preserveScroll: true,
-            onError: handleServerErrors,
-        };
-
-        form.transform(() => payload);
-
-        if (isEdit && request) {
-            form.put(updateRoute.url(request.uuid), options);
-        } else {
-            form.post(storeRoute.url(), options);
-        }
+        persistDraft(currentStep + 1, 'manual');
     };
 
     const handleSubmit = () => {
@@ -657,6 +698,17 @@ export default function ReimbursementRequestForm({
             />
 
             <FlashMessage />
+
+            {processing && (
+                <p className="sr-only" role="status" aria-live="polite">
+                    {chainedSubmitting ||
+                    (savingMode === null && currentStep === 2)
+                        ? 'Enviando solicitação...'
+                        : savingMode === 'advance'
+                          ? 'Salvando rascunho e avançando de etapa...'
+                          : 'Salvando rascunho...'}
+                </p>
+            )}
 
             {actionError && (
                 <div className="mb-5">
@@ -930,7 +982,8 @@ export default function ReimbursementRequestForm({
                                             disabled={processing}
                                             aria-busy={processing}
                                         >
-                                            {processing ? (
+                                            {processing &&
+                                            savingMode !== 'advance' ? (
                                                 <Spinner />
                                             ) : (
                                                 <Save aria-hidden="true" />
@@ -941,10 +994,21 @@ export default function ReimbursementRequestForm({
                                             type="button"
                                             onClick={handleAdvance}
                                             disabled={processing}
+                                            aria-busy={processing}
                                             className="max-sm:w-full"
                                         >
-                                            Avançar
-                                            <ArrowRight aria-hidden="true" />
+                                            {processing &&
+                                            savingMode === 'advance' ? (
+                                                <>
+                                                    <Spinner />
+                                                    Salvando...
+                                                </>
+                                            ) : (
+                                                <>
+                                                    Avançar
+                                                    <ArrowRight aria-hidden="true" />
+                                                </>
+                                            )}
                                         </Button>
                                     </div>
                                 </div>
@@ -984,17 +1048,33 @@ export default function ReimbursementRequestForm({
                                                 aria-busy={processing}
                                                 className="max-sm:w-full"
                                             >
-                                                <Save aria-hidden="true" />
+                                                {processing &&
+                                                savingMode !== 'advance' ? (
+                                                    <Spinner />
+                                                ) : (
+                                                    <Save aria-hidden="true" />
+                                                )}
                                                 Salvar rascunho
                                             </Button>
                                             <Button
                                                 type="button"
                                                 onClick={handleAdvance}
                                                 disabled={processing}
+                                                aria-busy={processing}
                                                 className="max-sm:w-full"
                                             >
-                                                Revisar
-                                                <ArrowRight aria-hidden="true" />
+                                                {processing &&
+                                                savingMode === 'advance' ? (
+                                                    <>
+                                                        <Spinner />
+                                                        Salvando...
+                                                    </>
+                                                ) : (
+                                                    <>
+                                                        Revisar
+                                                        <ArrowRight aria-hidden="true" />
+                                                    </>
+                                                )}
                                             </Button>
                                         </div>
                                     </>
@@ -1681,7 +1761,8 @@ export default function ReimbursementRequestForm({
                                                 aria-busy={processing}
                                                 className="max-sm:w-full"
                                             >
-                                                {processing ? (
+                                                {processing &&
+                                                savingMode === 'manual' ? (
                                                     <Spinner />
                                                 ) : (
                                                     <Save aria-hidden="true" />
@@ -1698,12 +1779,14 @@ export default function ReimbursementRequestForm({
                                                 aria-busy={processing}
                                                 className="max-sm:w-full"
                                             >
-                                                {processing ? (
+                                                {processing &&
+                                                savingMode !== 'manual' ? (
                                                     <Spinner />
                                                 ) : (
                                                     <Send aria-hidden="true" />
                                                 )}
-                                                {processing
+                                                {processing &&
+                                                savingMode !== 'manual'
                                                     ? 'Enviando...'
                                                     : 'Enviar para processamento'}
                                             </Button>

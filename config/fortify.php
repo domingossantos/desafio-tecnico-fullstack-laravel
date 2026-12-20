@@ -143,6 +143,20 @@ return [
     |
     */
 
+    /*
+    |--------------------------------------------------------------------------
+    | Redirects
+    |--------------------------------------------------------------------------
+    |
+    | Aqui você pode configurar o destino após ações do Fortify. O logout
+    | redireciona para a tela de login; a landing "/" permanece pública.
+    |
+    */
+
+    'redirects' => [
+        'logout' => '/login',
+    ],
+
     'features' => [
         Features::registration(),
         Features::resetPasswords(),
