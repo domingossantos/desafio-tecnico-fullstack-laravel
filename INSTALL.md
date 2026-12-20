@@ -1,7 +1,7 @@
 # INSTALL.md — Sistema de Solicitação e Processamento de Reembolsos
 
 > Documento de instalação e execução. Cobre a base Laravel 12 + React/Inertia, PostgreSQL, Redis, Horizon, fila, build do frontend, testes, Pint, tipos e CI (issue `[01] Infra base`), a camada de dados/enums/UUID/`MoneyCast`/seeders (issue `[03] Modelo de dados`), as regras puras CPF/`Money`/RF04 e a Policy/localização (issues `[05]`/`[07]`), o padrão visual/tema escuro (issue `[08] Padrão visual`), o núcleo backend de solicitações — config, Form Requests, Actions, Job com retry/backoff/`failed()` e testes com fila real (issue `[10] Núcleo backend`) —, o fluxo HTTP/Inertia completo — rotas/controller, dashboard real, login/redirect da raiz, wizard 3 etapas com salvamento automático/retomada `?step=1|2|3`, listagem com filtros/paginação/polling, detalhes/reprocessar e testes Pest/Vitest (issues `[12]`/ajustes finais) — e a suíte E2E com Pest Browser/Playwright Chromium, validação manual com Redis/Horizon e CI atualizada (issue `[14] E2E`).
-> Estado do repositório nesta entrega: branch local `feat/novos-recursos` (não publicada), PR interno `#17` aberto e não mergeado e PR final ao upstream ainda não aberto. A validação consolidada, o procedimento de clone limpo e as limitações conhecidas estão na seção 9.
+> Estado do repositório nesta entrega: todos os recursos consolidados na branch `feature/solucao-desafio` (HEAD atual), com o CI `tests` do GitHub Actions configurado e verde; a entrega final será avaliada pelo PR aberto de `skay1994:feature/solucao-desafio` para `domingossantos/desafio-tecnico-fullstack-laravel:main` (mantido aberto, sem merge no upstream). A validação consolidada, o procedimento de clone limpo e as limitações conhecidas estão na seção 9.
 
 ## 1. Pré-requisitos e versões
 
@@ -333,7 +333,7 @@ O workflow `.github/workflows/tests.yml` roda em `push` e `pull_request`, com `c
 4. Node `22.22.2` com cache de npm; cache do Composer por `composer.lock`;
 5. passos: `composer install` → `.env` + `key:generate` → `npm ci` → `npm run build` → `npm run types:check` → `npm run test:unit` → `vendor/bin/pint --test` → `php artisan test` (suíte `Unit,Feature`, sem Chromium) → `npx playwright install --with-deps chromium` → `php artisan test --testsuite=Browser` (E2E após o build).
 
-O workflow já foi executado com sucesso no GitHub Actions (PR `#16` e PR `#17`, runner `ubuntu-24.04`, eventos `push`/`pull_request`). A branch local `feat/novos-recursos` ainda não foi publicada, então seus commits locais mais recentes não têm execução de CI própria. O ambiente de CI não usa `compose.yaml`: o PostgreSQL é um service container do próprio runner.
+O workflow `tests` está configurado e verde no GitHub Actions na branch `feature/solucao-desafio` (eventos `push`/`pull_request`, runner `ubuntu-24.04`, com Playwright Chromium). O ambiente de CI não usa `compose.yaml`: o PostgreSQL é um service container do próprio runner.
 
 ## 8. Troubleshooting
 
@@ -380,8 +380,8 @@ O workflow já foi executado com sucesso no GitHub Actions (PR `#16` e PR `#17`,
 | Build | `npm run build` | verde (Vite 7.3.8; tamanhos na seção 5) |
 | Build SSR | `npm run build:ssr` | verde (`bootstrap/ssr/ssr.js` + assets) |
 
-- **CI:** workflow `tests` verde no GitHub Actions nos PRs `#16` e `#17`, runner `ubuntu-24.04`, eventos `push` e `pull_request`.
-- **Estado do repositório:** branch local `feat/novos-recursos` não publicada; PR interno `#17` aberto e não mergeado; PR final ao upstream ainda não aberto.
+- **CI:** workflow `tests` verde no GitHub Actions na branch `feature/solucao-desafio`, runner `ubuntu-24.04`, eventos `push` e `pull_request`, com Playwright Chromium.
+- **Estado do repositório:** todos os recursos integrados em `feature/solucao-desafio` (HEAD atual, incluindo dashboard, login principal, wizard com salvamento automático/etapa, seeders, guard de simulação, concorrência e documentação); entrega final avaliada pelo PR aberto de `skay1994:feature/solucao-desafio` para `domingossantos/desafio-tecnico-fullstack-laravel:main`, mantido aberto sem merge no upstream.
 - **Estado verificado do banco local:** 2 usuários, 30 solicitações, 53 despesas, 30 tentativas, 0 `jobs` e 0 `failed_jobs`; `migrate:fresh --seed` e `db:seed` idempotente cobertos pelos testes.
 
 ### 9.3. Clone limpo
@@ -392,7 +392,7 @@ O workflow já foi executado com sucesso no GitHub Actions (PR `#16` e PR `#17`,
 
 ### 9.4. Limitações conhecidas
 
-- **CI da branch local:** o workflow existe e já passou no GitHub Actions (PRs `#16`/`#17`), mas a branch local `feat/novos-recursos` ainda não foi publicada; seus commits mais recentes não têm execução própria de CI. O PR interno `#17` permanece aberto/não mergeado e o PR final ao upstream ainda não foi aberto.
+- **CI:** o workflow `tests` do GitHub Actions está configurado e verde na branch `feature/solucao-desafio` (runs de `push`/`pull_request`, runner `ubuntu-24.04` com Playwright Chromium), incluindo os commits mais recentes. A entrega final fica no PR aberto de `skay1994:feature/solucao-desafio` para `domingossantos/desafio-tecnico-fullstack-laravel:main`, mantido aberto sem merge no upstream.
 - **SSR `system` → dark determinístico:** no servidor/hidratação SSR, `system` resolve como `dark` (o servidor não conhece a preferência do SO); o cliente aplica o valor real após hidratar. Documentado em `docs/DESIGN_SYSTEM.md` e na seção 12 do `ARQUITETURA.md`.
 - **E2E sem worker externo:** a suíte Browser usa banco PostgreSQL `testing`, fila `database`, SSR desabilitado e não sobe worker no navegador; o processamento assíncrono real com Redis/Horizon é validado nos testes de Feature com worker real (`queue:work database --once`) e na validação manual com Horizon.
 - **Playwright fixado em `1.59.1`:** versões mais novas (ex.: `1.66.1`) encerram o `run-server` quando o Symfony Process fecha o `stdin`; revisar o pin ao atualizar o `pest-plugin-browser`. O CI fixa `ubuntu-24.04` pela mesma compatibilidade de Chromium.
