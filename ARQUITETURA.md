@@ -1,8 +1,8 @@
 # ARQUITETURA.md — Sistema de Solicitação e Processamento de Reembolsos
 
-> Documento atualizado até a issue `[03] Modelo de dados` (enums, UUID/`HasUuids`, `MoneyCast`, migrations, models, factories e seeders). A base original foi entregue na issue `[01] Infra base`.
-> A aplicação contém a base do starter kit oficial Laravel 12 + React/Inertia (autenticação, dashboard e settings), a infraestrutura PostgreSQL/Redis/Horizon, o ambiente local lerd, o build com code-splitting, a suíte Pest 4, a CI e a camada de dados do domínio de reembolsos.
-> O fluxo de domínio (Actions, Policy, wizard, listagem, detalhes, job/worker e regras RF01–RF07) está **planejado** e será implementado nas próximas issues; os diagramas abaixo distinguem o que já existe do que é o alvo arquitetural.
+> Documento atualizado até a issue `[05] Domínio puro: CPF (pt-br-validator), Money e ExpenseAnalyzer (RF04)` (validação de CPF via biblioteca, regra `Money`, `ExpenseVerdict`, `ExpenseAnalysis` e `ExpenseAnalyzer`). A base original foi entregue na issue `[01] Infra base` e a camada de dados na issue `[03] Modelo de dados`.
+> A aplicação contém a base do starter kit oficial Laravel 12 + React/Inertia (autenticação, dashboard e settings), a infraestrutura PostgreSQL/Redis/Horizon, o ambiente local lerd, o build com code-splitting, a suíte Pest 4, a CI, a camada de dados do domínio de reembolsos e as regras puras de validação/RF04.
+> O restante do fluxo de domínio (Actions, Policy, wizard, listagem, detalhes, job/worker e RF01–RF07) está **planejado** e será implementado nas próximas issues; os diagramas abaixo distinguem o que já existe do que é o alvo arquitetural.
 
 ## 1. Stack e decisões travadas
 
@@ -57,7 +57,7 @@ flowchart LR
 
 ## 3. Processamento assíncrono (RF03/RF07)
 
-Fluxo **planejado** para as próximas issues (Jobs, `ProcessRequest`, `ExpenseAnalyzer` e histórico de tentativas ainda não existem nesta base). A infraestrutura de fila Redis + Horizon já está pronta.
+Fluxo **planejado** para as próximas issues (Jobs, `ProcessRequest` e histórico de tentativas ainda não existem nesta base). A infraestrutura de fila Redis + Horizon já está pronta e o `ExpenseAnalyzer` puro (RF04) foi implementado na issue 05 — veja a seção 6.
 
 ```mermaid
 flowchart LR
@@ -289,18 +289,77 @@ Todos os enums são backed strings em `app/Enums` com valores estáveis em ingl�
 3. **Integridade crítica no banco via CHECK/UNIQUE/FK** em vez de confiar apenas no Eloquent: CPF com 11 dígitos, `amount_cents > 0`, totais/contagens não negativos, status/resultado permitidos, protocolo único e `UNIQUE (reimbursement_request_id, attempt)`.
 4. **Dinheiro sempre em centavos inteiros** (`bigint`/`jsonb` sem float), com `MoneyCast` validando na fronteira de entrada e formatando na saída.
 
-## 6. Estrutura de pastas relevante
+## 6. Regras puras e validação (issue 05)
+
+Esta issue entrega as regras puras de validação e análise de despesas (RF04), sem acesso ao banco, sem efeitos colaterais e sem `float`. Actions, Policy, Form Requests do wizard, Job/Horizon e telas permanecem nas próximas issues.
+
+### 6.1. Validação de CPF com `laravellegends/pt-br-validator`
+
+- Dependência `laravellegends/pt-br-validator:^12.0` (lock em `12.2.0`), com suporte declarado a Laravel 12; o provider `LaravelLegends\PtBrValidator\ValidatorProvider` é auto-descoberto pelo Composer e registra a regra `cpf` (e demais regras brasileiras) no validador.
+- A validação usa **somente a regra oficial da biblioteca** `LaravelLegends\PtBrValidator\Rules\Cpf`, via string `'cpf'` ou instância `new Cpf`. Não existe `App\Rules\Cpf` nem reimplementação do cálculo de dígitos verificadores.
+- A regra oficial remove caracteres não numéricos (`preg_replace('/\D/', '', ...)`) antes de calcular os dígitos, então aceita `529.982.247-25` e `52998224725`. Para impedir letras/símbolos extras (ex.: `52998224725abc`) e tipos não-string, o ponto de uso deve combinar formato estrito + regra da biblioteca:
+  ```php
+  ['bail', 'required', 'string', 'regex:/^(\d{3}\.\d{3}\.\d{3}-\d{2}|\d{11})$/D', 'cpf']
+  ```
+  O `bail` interrompe antes da regra da biblioteca quando `string`/`regex` falham, evitando que valores como array cheguem ao `preg_replace` interno da biblioteca. O modificador `D` da regex garante que uma quebra de linha final (`\n`) não seja aceita pela âncora `$` (que, sem `D`/`\z`, casa antes de um newline final). Espaços nas bordas **não** são aceitos pelo formato estrito; se o formulário permitir espaços, normalizar (`trim`) antes de validar.
+- Mensagem padrão da biblioteca preservada em pt-BR: `O campo :attribute não é um CPF válido.`
+- Persistência: o banco continua guardando somente os 11 dígitos (`cpf ~ '^[0-9]{11}$'`), snapshot da solicitação; máscara é apenas de entrada/exibição no ponto de uso. CPFs em testes são fictícios e numericamente válidos.
+
+### 6.2. Regra `Money`
+
+- `app/Rules/Money.php` implementa `ValidationRule` e reutiliza `MoneyCast::parse` (nenhum parser duplicado), aceitando somente string no formato brasileiro (`"150,00"`, `"1.234,56"`, `"R$ 1.234,56"`, espaços nas bordas e prefixo `R$` opcional). Conversão sempre em centavos inteiros, sem `float`.
+- Regras: valor estritamente positivo (zero/negativo reprovam), no máximo 2 casas decimais, limite máximo seguro `Money::MAX_CENTS = 100_000_000_000` centavos (`R$ 1.000.000.000,00`), folgado dentro do `bigint`. Acima do limite a mensagem é `O campo :attribute não pode ultrapassar R$ 1.000.000.000,00.`
+- Rejeita `float`, inteiro PHP, array, booleano, nulo, vazio/espaços (a regra declara `public bool $implicit = true` para também rodar em vazios), texto inválido, formato americano, mais de 2 casas e valores acima do limite. Valores com ponto de milhar sem vírgula decimal (ex.: `10.999`) são rejeitados como formato inválido para evitar ambiguidade com decimal americano de três casas; o `MoneyCast` isolado continua aceitando `1.234` como milhar.
+- Mensagens pt-BR testadas via `Validator::make`: `O campo :attribute deve estar no formato 1.234,56.`, `O campo :attribute deve ser maior que zero.` e a mensagem de limite acima.
+
+### 6.3. Domínio puro — RF04
+
+```mermaid
+flowchart LR
+    E["Despesas não persistidas<br/>(amount_cents, spent_on, receipt_number)"] --> A["ExpenseAnalyzer::analyze(iterable, DateTimeInterface)"]
+    A --> N["Pré-cálculo de comprovantes<br/>preg_replace('/\\s+/u','') + mb_strtoupper"]
+    N --> R{"Para cada despesa<br/>acumula todos os motivos"}
+    R -->|"> 50.000 centavos"| M1["RejectionReason::AmountAboveLimit"]
+    R -->|"dia spent_on > dia processedAt<br/>(Y-m-d em America/Sao_Paulo)"| M2["RejectionReason::DateAfterProcessing"]
+    R -->|"comprovante normalizado repetido<br/>na mesma solicitação"| M3["RejectionReason::DuplicateReceipt"]
+    R --> V["ExpenseVerdict<br/>(expense, ExpenseResult, reasons[])"]
+    V --> AN["ExpenseAnalysis<br/>verdicts na ordem + totais/contagens em centavos"]
+    AN --> T["totalRequestedCents = totalApprovedCents + totalRejectedCents<br/>approvedCount / rejectedCount"]
+```
+
+- `app/Domain/ExpenseVerdict.php` (`readonly`): referência à `Expense`, `ExpenseResult` (`Approved`/`Rejected`) e `list<RejectionReason>` em `$reasons`; `isApproved(): bool`.
+- `app/Domain/ExpenseAnalysis.php` (`final readonly`): `$verdicts` (`list<ExpenseVerdict>`), `totalRequestedCents`, `totalApprovedCents`, `totalRejectedCents`, `approvedCount` e `rejectedCount`. Todos os valores são somados em centavos inteiros; `totalRequested = totalApproved + totalRejected`.
+- `app/Domain/ExpenseAnalyzer.php`: `analyze(iterable $expenses, DateTimeInterface $processedAt): ExpenseAnalysis`.
+  - **Valor**: reprova quando `amount_cents > 50_000` (estritamente maior que R$ 500,00); exatamente `50_000` é aprovado.
+  - **Data**: compara o **dia de calendário** (`Y-m-d`, sem hora) de `spent_on` com o dia de `$processedAt` convertido para o fuso do app (`config('app.timezone')`, padrão `America/Sao_Paulo`) quando as datas são `DateTimeInterface`/Carbon. Mesmo dia e dias anteriores aprovam; dia posterior reprova. Horário tardio não muda a comparação.
+  - **Comprovante duplicado**: normaliza cada `receipt_number` removendo todos os espaços (`preg_replace('/\s+/u', '', ...)`) e convertendo para maiúsculas (`mb_strtoupper(..., 'UTF-8')`). Se o valor normalizado aparece mais de uma vez na mesma solicitação, **todas** as ocorrências (inclusive a primeira) recebem `RejectionReason::DuplicateReceipt`.
+  - **Múltiplos motivos**: sem short-circuit; todos os motivos aplicáveis são acumulados na ordem `AmountAboveLimit`, `DateAfterProcessing`, `DuplicateReceipt`. A despesa reprovada conta **uma única vez** em `rejectedCount`/`totalRejectedCents`.
+  - **Aprovada**: somente quando `$reasons === []`, com `ExpenseResult::Approved`.
+  - **Entrada e ordem**: aceita qualquer `iterable` (array, `Collection`, `LazyCollection`), materializa a lista uma vez preservando a ordem de saída; entrada vazia retorna totais/contagens 0 e `verdicts` vazio.
+  - **Pureza**: não usa query/builder/save, não executa queries (validado com query log) e não altera os models recebidos (apenas lê `amount_cents`, `spent_on`, `receipt_number` e a referência; `isDirty()` permanece falso e atributos preservados).
+- Exemplo do README coberto em teste: 150,00 + 250,00 + 700,00 + 250,00 → solicitado 1.350,00 (135000), aprovado 650,00 (65000), reprovado 700,00 (70000), 3 aprovadas / 1 reprovada (apenas a de 700,00 com `AmountAboveLimit`).
+
+### 6.4. Decisões da issue 05
+
+1. **CPF pela biblioteca oficial** (`pt-br-validator`), sem regra própria; o formato estrito é combinado no ponto de uso com `regex` + `bail` para rejeitar letras/símbolos e tipos inválidos sem alterar a regra oficial.
+2. **`Money` como `ValidationRule` implícita** reutilizando `MoneyCast::parse`, com limite explícito de R$ 1.000.000.000,00 em centavos e mensagens pt-BR; nenhuma etapa usa `float`.
+3. **Domínio RF04 isolado em `app/Domain`** com objetos somente leitura (`ExpenseVerdict`/`ExpenseAnalysis`) e analisador sem dependência de banco/HTTP, facilitando reuso pelo `ProcessRequest` e testes puros.
+4. **Normalização de comprovantes e data por calendário** documentadas acima para garantir determinismo: espaços removidos + caixa alta; comparação apenas do dia `Y-m-d` no fuso do app, sem hora.
+
+## 7. Estrutura de pastas relevante
 
 ```text
 app/
   Actions/Fortify/          # ações do starter kit (criação/reset de usuário)
   Casts/MoneyCast.php       # texto BR ↔ centavos inteiros (sem float)
+  Domain/                   # ExpenseAnalyzer, ExpenseVerdict, ExpenseAnalysis (RF04 puro)
   Enums/                    # RequestStatus, ExpenseCategory, ExpenseResult, RejectionReason, AttemptStatus
   Http/Controllers/         # controllers (settings no starter kit; domínio nas próximas issues)
   Http/Middleware/          # HandleAppearance, HandleInertiaRequests
   Http/Requests/Settings/   # Form Requests do starter kit
   Models/                   # User, ReimbursementRequest, Expense, ProcessingAttempt (HasUuids)
   Providers/                # App, Fortify e Horizon
+  Rules/Money.php           # regra de valor monetário brasileiro positivo (reutiliza MoneyCast::parse)
 config/
   horizon.php               # configuração publicada do Horizon
 database/
@@ -315,7 +374,8 @@ resources/
 tests/
   Pest.php                  # configuração Pest (Feature/Unit estendem Tests\TestCase)
   TestCase.php              # withoutVite() + helper Fortify
-  Unit/                     # Example, EnumsTest, MoneyCastTest
+  Unit/                     # Example, EnumsTest, MoneyCastTest, CpfValidationTest, MoneyTest
+  Unit/Domain/              # ExpenseAnalyzerTest
   Feature/                  # suíte base, Database/ConstraintsTest, Models/ModelsTest, ReimbursementRequestSeederTest
 .github/workflows/tests.yml # CI (PostgreSQL 18, PHP 8.4, Node 22)
 compose.yaml                # Sail: app, horizon, pgsql 18, redis + healthchecks
@@ -323,9 +383,9 @@ compose.yaml                # Sail: app, horizon, pgsql 18, redis + healthchecks
 INSTALL.md / ARQUITETURA.md # documentação
 ```
 
-## 7. Fora do escopo desta issue (próximas issues)
+## 8. Fora do escopo desta issue (próximas issues)
 
-- Regras de validação `Cpf`/`Money`, Actions (`SaveDraft`, `SubmitRequest`, `ProcessRequest`, `RetryRequest`), Policy de reembolso e controllers/rotas de negócio.
+- Actions (`SaveDraft`, `SubmitRequest`, `ProcessRequest`, `RetryRequest`), Policy de reembolso, Form Requests do wizard e controllers/rotas de negócio.
 - Wizard de 3 etapas (salvar/retomar rascunho, revisão e envio), listagem com filtros/paginação/polling, detalhes e ação de reprocessar.
-- Job de processamento, worker/Horizon do fluxo de reembolso, `ExpenseAnalyzer` (RF04), envio/retry atômicos e simulação de falha técnica (`REIMBURSEMENT_SIMULATE_FAILURE`).
-- Testes de domínio/IDOR/concorrência, testes de fila via worker real, frontend de reembolso e E2E com Pest Browser.
+- Job de processamento, worker/Horizon do fluxo de reembolso, envio/retry atômicos e simulação de falha técnica (`REIMBURSEMENT_SIMULATE_FAILURE`).
+- Testes de IDOR/concorrência, testes de fila via worker real, frontend de reembolso e E2E com Pest Browser.
