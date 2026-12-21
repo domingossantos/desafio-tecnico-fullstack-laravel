@@ -1,0 +1,98 @@
+x-app-env: &app-env
+  APP_NAME: Contabilix
+  APP_ENV: local
+  APP_DEBUG: "true"
+  APP_URL: http://localhost:8000
+  APP_TIMEZONE: America/Sao_Paulo
+  APP_KEY: ${APP_KEY:-base64:fkYB75YezL2LoMjS0dmzHGyyjV1peprszNAblgHIGc0=}
+  DB_CONNECTION: mysql
+  DB_HOST: db
+  DB_PORT: 3306
+  DB_DATABASE: contabilix
+  DB_USERNAME: contabilix
+  DB_PASSWORD: secret
+  QUEUE_CONNECTION: redis
+  CACHE_STORE: redis
+  REDIS_CLIENT: phpredis
+  REDIS_HOST: redis
+  # precisa ser maior que o timeout do job (120s), senão o job em execução seria reenfileirado
+  REDIS_QUEUE_RETRY_AFTER: 180
+  SESSION_DRIVER: database
+  # único e-mail com acesso ao painel /horizon (usuário criado pelo seeder)
+  HORIZON_ALLOWED_EMAILS: admin@example.com
+  LOG_CHANNEL: stderr
+
+services:
+  test:
+    build: .
+    image: contabilix-app
+    profiles: ["test"]
+    environment:
+      APP_KEY: ${APP_KEY:-base64:fkYB75YezL2LoMjS0dmzHGyyjV1peprszNAblgHIGc0=}
+    command: ["php", "vendor/bin/phpunit"]
+
+  db:
+    image: mysql:8.0
+    environment:
+      MYSQL_DATABASE: contabilix
+      MYSQL_USER: contabilix
+      MYSQL_PASSWORD: secret
+      MYSQL_ROOT_PASSWORD: root
+    volumes:
+      - dbdata:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-uroot", "-proot"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    ports:
+      - "3307:3306"
+
+  redis:
+    image: redis:7-alpine
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  app:
+    build: .
+    image: contabilix-app
+    command: ["web"]
+    ports:
+      - "8000:8000"
+    environment: *app-env
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "php", "-r", "exit(@fsockopen('127.0.0.1', 8000) ? 0 : 1);"]
+      interval: 5s
+      timeout: 3s
+      retries: 60
+
+  worker:
+    build: .
+    image: contabilix-app
+    command: ["worker"]
+    restart: unless-stopped
+    environment: *app-env
+    depends_on:
+      app:
+        condition: service_healthy
+
+  scheduler:
+    build: .
+    image: contabilix-app
+    command: ["scheduler"]
+    restart: unless-stopped
+    environment: *app-env
+    depends_on:
+      app:
+        condition: service_healthy
+
+volumes:
+  dbdata:
