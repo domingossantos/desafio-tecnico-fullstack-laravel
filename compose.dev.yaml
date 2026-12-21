@@ -1,0 +1,64 @@
+services:
+  app:
+    volumes:
+      - ./app:/var/www/html/app:ro
+      - ./config:/var/www/html/config:ro
+      - ./routes:/var/www/html/routes:ro
+      - ./resources:/var/www/html/resources:ro
+      - ./lang:/var/www/html/lang:ro
+      - ./database:/var/www/html/database:ro
+      - ./public:/var/www/html/public:ro
+      - ./tests:/var/www/html/tests:ro
+      - ./phpunit.xml:/var/www/html/phpunit.xml:ro
+
+  worker:
+    volumes:
+      - ./app:/var/www/html/app:ro
+      - ./config:/var/www/html/config:ro
+      - ./routes:/var/www/html/routes:ro
+      - ./lang:/var/www/html/lang:ro
+      - ./database:/var/www/html/database:ro
+
+  vite:
+    container_name: laravel_vite
+    image: contabilix/reembolsos:desenvolvimento
+    build:
+      context: .
+      target: development
+      args:
+        DEV_UID: ${DEV_UID:-1000}
+        DEV_GID: ${DEV_GID:-1000}
+    user: "${DEV_UID:-1000}:${DEV_GID:-1000}"
+    environment:
+      APP_ENV: local
+      APP_URL: "http://127.0.0.1:${APP_PORT:-8000}"
+      VITE_APP_NAME: ${APP_NAME:-Reembolsos}
+      VITE_USE_POLLING: ${VITE_USE_POLLING:-true}
+      npm_config_cache: /tmp/npm-cache
+      DB_CONNECTION: pgsql
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      DB_DATABASE: ${DB_DATABASE:-reembolsos}
+      DB_USERNAME: ${DB_USERNAME:-reembolsos}
+      DB_PASSWORD: ${DB_PASSWORD:-local_password}
+      TELESCOPE_ENABLED: ${TELESCOPE_ENABLED:-true}
+      TELESCOPE_PATH: ${TELESCOPE_PATH:-telescope}
+      TELESCOPE_DRIVER: ${TELESCOPE_DRIVER:-database}
+      TELESCOPE_LOG_LEVEL: ${TELESCOPE_LOG_LEVEL:-info}
+    volumes:
+      - ./app:/var/www/html/app:ro
+      - ./config:/var/www/html/config:ro
+      - ./routes:/var/www/html/routes:ro
+      - ./resources:/var/www/html/resources
+      - ./public:/var/www/html/public
+      - ./vite.config.ts:/var/www/html/vite.config.ts:ro
+    ports:
+      - "127.0.0.1:5173:5173"
+    command: ["npm", "run", "dev"]
+    init: true
+    stop_signal: SIGTERM
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "--silent", "--output", "/dev/null", "http://127.0.0.1:5173/@vite/client"]
+      interval: 5s
+      timeout: 5s
+      retries: 10

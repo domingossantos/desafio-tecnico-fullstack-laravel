@@ -1,0 +1,84 @@
+name: CI
+
+on:
+  push:
+    branches: ['**']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validacoes:
+    name: Qualidade e testes
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_DB: reembolsos_teste
+          POSTGRES_USER: reembolsos
+          POSTGRES_PASSWORD: ci_password
+        ports:
+          - '5432:5432'
+        options: >-
+          --health-cmd "pg_isready -U reembolsos -d reembolsos_teste"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      APP_ENV: testing
+      DB_CONNECTION: pgsql
+      DB_HOST: 127.0.0.1
+      DB_PORT: '5432'
+      DB_DATABASE: reembolsos_teste
+      DB_USERNAME: reembolsos
+      DB_PASSWORD: ci_password
+      DB_URL: ''
+      CACHE_STORE: array
+      SESSION_DRIVER: array
+      MAIL_MAILER: array
+
+    steps:
+      - name: Obter código-fonte
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Configurar PHP e Composer
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          extensions: mbstring, pdo_pgsql, intl, bcmath, zip, pcntl
+          tools: composer:v2
+          coverage: none
+
+      - name: Configurar Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          cache: npm
+
+      - name: Preparar configuração do Laravel
+        run: cp .env.example .env
+
+      - name: Instalar dependências PHP
+        run: composer install --no-interaction --prefer-dist --no-progress
+
+      - name: Instalar dependências do frontend
+        run: npm ci --no-audit --no-fund
+
+      - name: Preparar banco de testes
+        run: |
+          php artisan key:generate --force --no-interaction
+          php artisan migrate --force --no-interaction
+
+      - name: Compilar frontend e gerar rotas Wayfinder
+        run: npm run build
+
+      - name: Executar verificações e testes automatizados
+        run: composer ci:check
